@@ -16,6 +16,7 @@ vkBasalt_src = [
     'effect_reshade.cpp',
     'effect_simple.cpp',
     'effect_smaa.cpp',
+    'effect_state.cpp',
     'effect_transfer.cpp',
     'fake_swapchain.cpp',
     'format.cpp',
