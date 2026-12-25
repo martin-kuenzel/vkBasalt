@@ -19,6 +19,10 @@ effects on and off while the game is running, all at once or one by one.
   the pipelines as specialization constants, so only the affected effects are created
   again, or just the pipelines for ReShade shaders. Slow effects wait until the value
   has settled.
+- **Saving edits the config file** instead of writing a new one. `config_file` replaces
+  only the changed values, with the parser that is also used to read the file. An
+  empty `disabledEffects` list is written as `disabledEffects =`, which is ignored like
+  a missing option. System-wide files are copied to the user config instead.
 - **Input is polled through X11**, like the existing toggle key. The mouse position
   is read relative to the window the Vulkan surface was created for. Everything is
   also usable with the keyboard, because many games capture the mouse.
@@ -49,6 +53,7 @@ goes to `main` through a pull request.
 | 7 | `task/07-docs` | README and example config | |
 | 8 | `task/08-remove-all-buttons` | remove "All on"/"All off", the main switch already covers it | |
 | 9 | `task/09-effect-settings` | change the options of the effects in the overlay | sliders change the image, unit test passes |
+| 10 | `task/10-save-settings` | save the settings, the selection and the main switch to the config file | comments and order are kept, a restart uses the saved values, unit test passes |
 | 11 | `task/11-block-input` | keep mouse and keyboard away from the game while the overlay is open, `overlayBlockInput` option | game gets no core events, Alt+Tab works, a hanging game gets the input back |
 
 ## Needs manual testing

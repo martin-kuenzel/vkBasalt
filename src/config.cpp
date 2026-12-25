@@ -2,13 +2,37 @@
 #include "config_paths.hpp"
 
 #include <array>
+#include <exception>
+#include <filesystem>
 #include <iomanip>
 #include <limits>
 #include <locale>
 #include <sstream>
+#include <system_error>
 
 namespace vkBasalt
 {
+    namespace
+    {
+        // Returns an empty string if the directory is unknown
+        std::string getUserFile(const char* xdgVariable, const std::string& homeDirectory)
+        {
+            const char* xdgEnv  = std::getenv(xdgVariable);
+            const char* homeEnv = std::getenv("HOME");
+
+            std::string directory;
+            if (xdgEnv && *xdgEnv)
+                directory = xdgEnv;
+            else if (homeEnv && *homeEnv)
+                directory = homeEnv + homeDirectory;
+            else
+                return "";
+
+            std::error_code error;
+            return std::filesystem::absolute(directory + "/vkBasalt/vkBasalt.conf", error).string();
+        }
+    } // namespace
+
     Config::Config()
     {
         // Custom config file path
@@ -16,13 +40,8 @@ namespace vkBasalt
         std::string customConfigFile = tmpConfEnv ? std::string(tmpConfEnv) : "";
 
         // User config file path
-        const char* tmpHomeEnv     = std::getenv("XDG_DATA_HOME");
-        std::string userConfigFile = tmpHomeEnv ? std::string(tmpHomeEnv) + "/vkBasalt/vkBasalt.conf"
-                                                : std::string(std::getenv("HOME")) + "/.local/share/vkBasalt/vkBasalt.conf";
-
-        const char* tmpConfigEnv      = std::getenv("XDG_CONFIG_HOME");
-        std::string userXdgConfigFile = tmpConfigEnv ? std::string(tmpConfigEnv) + "/vkBasalt/vkBasalt.conf"
-                                                     : std::string(std::getenv("HOME")) + "/.config/vkBasalt/vkBasalt.conf";
+        std::string userConfigFile    = getUserFile("XDG_DATA_HOME", "/.local/share");
+        std::string userXdgConfigFile = getUserFile("XDG_CONFIG_HOME", "/.config");
 
         // Allowed config paths
         const std::array<std::string, 7> configPath = {
@@ -34,14 +53,24 @@ namespace vkBasalt
             std::string(SYSCONFDIR) + "/vkBasalt/vkBasalt.conf", // system-wide config (alternative)
             std::string(DATADIR) + "/vkBasalt/vkBasalt.conf",    // legacy system-wide config
         };
+        constexpr size_t userXdgConfigIndex = 2;
 
-        for (const auto& cFile : configPath)
+        location.userFileName      = userXdgConfigFile;
+        location.overridesUserFile = false;
+        location.systemFileNames   = {configPath[4], configPath[5], configPath[6]};
+
+        for (size_t i = 0; i < configPath.size(); i++)
         {
-            std::ifstream configFile(cFile);
+            const std::string& cFile = configPath[i];
+            std::ifstream      configFile(cFile);
             if (!configFile.good())
                 continue;
 
             Logger::info("config file: " + cFile);
+            // the game might change its working directory
+            std::error_code error;
+            location.fileName          = std::filesystem::absolute(cFile, error).string();
+            location.overridesUserFile = i <= userXdgConfigIndex;
             readConfigFile(configFile);
             return;
         }
@@ -54,6 +83,7 @@ namespace vkBasalt
         std::lock_guard<std::mutex> lock(other.mutex);
         this->options        = other.options;
         this->changedOptions = other.changedOptions;
+        this->location       = other.location;
         this->revision       = other.revision;
     }
 
@@ -94,6 +124,41 @@ namespace vkBasalt
     {
         std::lock_guard<std::mutex> lock(mutex);
         return revision;
+    }
+
+    Config::SaveResult Config::save(const std::map<std::string, std::string>& additionalOptions)
+    {
+        SaveResult result;
+        try
+        {
+            std::map<std::string, std::string> savedOptions = getChangedOptions();
+            savedOptions.insert(additionalOptions.begin(), additionalOptions.end());
+
+            result.fileName = saveConfigFile(location, savedOptions);
+            Logger::info("saved the config file: " + result.fileName);
+
+            std::lock_guard<std::mutex> lock(mutex);
+            // A new user config is the one that gets loaded next time
+            if (location.fileName != result.fileName)
+            {
+                location.fileName          = result.fileName;
+                location.overridesUserFile = true;
+            }
+            for (const auto& [option, value] : savedOptions)
+            {
+                changedOptions.erase(option);
+                if (value.empty())
+                    options.erase(option);
+                else
+                    options[option] = value;
+            }
+        }
+        catch (const std::exception& e)
+        {
+            result.error = e.what();
+            Logger::err("could not save the config file: " + result.error);
+        }
+        return result;
     }
 
     std::string Config::convertToOption(float value)
@@ -140,46 +205,15 @@ namespace vkBasalt
 
     void Config::readConfigLine(std::string line)
     {
-        std::string key;
-        std::string value;
+        // files with Windows line endings
+        if (!line.empty() && line.back() == '\r')
+            line.pop_back();
 
-        bool inQuotes    = false;
-        bool foundEquals = false;
-
-        auto appendChar = [&key, &value, &foundEquals](const char& newChar) {
-            if (foundEquals)
-                value += newChar;
-            else
-                key += newChar;
-        };
-
-        for (const char& nextChar : line)
+        ConfigLine parsed = parseConfigLine(line);
+        if (parsed.isOption())
         {
-            if (inQuotes)
-            {
-                if (nextChar == '"')
-                    inQuotes = false;
-                else
-                    appendChar(nextChar);
-                continue;
-            }
-            switch (nextChar)
-            {
-                case '#': goto BREAK;
-                case '"': inQuotes = true; break;
-                case '\t':
-                case ' ': break;
-                case '=': foundEquals = true; break;
-                default: appendChar(nextChar); break;
-            }
-        }
-
-    BREAK:
-
-        if (!key.empty() && !value.empty())
-        {
-            Logger::info(key + " = " + value);
-            options[key] = value;
+            Logger::info(parsed.key + " = " + parsed.value);
+            options[parsed.key] = parsed.value;
         }
     }
 

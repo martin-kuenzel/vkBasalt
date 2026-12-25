@@ -14,6 +14,8 @@
 
 #include "vulkan_include.hpp"
 
+#include "config_file.hpp"
+
 namespace vkBasalt
 {
     class Config
@@ -39,11 +41,20 @@ namespace vkBasalt
         // Changes every time the value of an option changes
         uint64_t getRevision() const;
 
+        struct SaveResult
+        {
+            std::string fileName; // the file that was written
+            std::string error;    // empty if it worked
+        };
+        // Writes the changed options and the additional ones to the config file, their values are the ones of the config file afterwards
+        SaveResult save(const std::map<std::string, std::string>& additionalOptions);
+
         static std::string convertToOption(float value);
 
     private:
         std::unordered_map<std::string, std::string> options; // from the config file
         std::map<std::string, std::string>           changedOptions;
+        ConfigLocation                               location;
         uint64_t                                     revision = 0;
         mutable std::mutex                           mutex; // vkGetInstanceProcAddr reads without the globalLock
 

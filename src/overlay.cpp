@@ -147,7 +147,8 @@ namespace vkBasalt
 
     void Overlay::show()
     {
-        appearing = true;
+        appearing      = true;
+        showSaveResult = false;
     }
 
     void Overlay::hide()
@@ -198,6 +199,41 @@ namespace vkBasalt
         }
     }
 
+    void Overlay::buildSaveButton(EffectState& effectState, Config& config)
+    {
+        std::map<std::string, std::string> stateOptions = effectState.getChangedOptions();
+
+        bool unsaved = !stateOptions.empty() || !config.getChangedOptions().empty();
+        ImGui::BeginDisabled(!unsaved);
+        if (ImGui::Button("Save"))
+        {
+            saveResult     = config.save(stateOptions);
+            showSaveResult = true;
+            unsaved        = !saveResult.error.empty();
+            if (!unsaved)
+                effectState.setSaved();
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+
+        // The result is outdated after the next change
+        if (unsaved == saveResult.error.empty())
+            showSaveResult = false;
+
+        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.0f);
+        if (!showSaveResult)
+            ImGui::TextDisabled(unsaved ? "Unsaved changes" : "No unsaved changes");
+        else if (saveResult.error.empty())
+            ImGui::TextWrapped("Saved to %s", saveResult.fileName.c_str());
+        else
+            ImGui::TextWrapped("Could not save: %s", saveResult.error.c_str());
+
+        std::string mixedName = effectState.getMixedName();
+        if (!mixedName.empty())
+            ImGui::TextWrapped("%s is used more than once, it can only be saved as off if all of them are off", mixedName.c_str());
+        ImGui::PopTextWrapPos();
+    }
+
     void Overlay::buildWindow(EffectState& effectState, const std::vector<std::vector<EffectSetting>>& effectSettings, Config& config)
     {
         if (appearing)
@@ -216,6 +252,11 @@ namespace vkBasalt
 
         ImGui::Separator();
 
+        // only the effects scroll if there are too many of them
+        float maxHeight = imageExtent.height * 0.9f - ImGui::GetCursorPosY() - footerHeight - ImGui::GetStyle().WindowPadding.y;
+        ImGui::SetNextWindowSizeConstraints(ImVec2(footerWidth, 0.0f), ImVec2(FLT_MAX, std::max(maxHeight, ImGui::GetFrameHeight() * 3.0f)));
+        ImGui::BeginChild("effects", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AutoResizeX | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
+
         ImGui::BeginDisabled(!effectState.isActive());
         for (size_t i = 0; i < effectState.count(); i++)
         {
@@ -229,6 +270,13 @@ namespace vkBasalt
             ImGui::PopID();
         }
         ImGui::EndDisabled();
+        // the bottom of the last line would be cut off
+        ImGui::Dummy(ImVec2(0.0f, 1.0f));
+        ImGui::EndChild();
+
+        ImGui::BeginGroup();
+        ImGui::Separator();
+        buildSaveButton(effectState, config);
 
         // not for the moment until a key is released
         bool pointerLeaks  = pointerLeakTime > 1.0f;
@@ -238,6 +286,10 @@ namespace vkBasalt
             const char* device = !keyboardLeaks ? "mouse" : !pointerLeaks ? "keyboard" : "mouse and keyboard";
             ImGui::TextDisabled("The game still receives the %s input", device);
         }
+
+        ImGui::EndGroup();
+        footerWidth  = ImGui::GetItemRectSize().x;
+        footerHeight = ImGui::GetItemRectSize().y + ImGui::GetStyle().ItemSpacing.y;
 
         ImGui::End();
     }
