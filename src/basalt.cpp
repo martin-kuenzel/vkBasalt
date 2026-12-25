@@ -39,6 +39,7 @@
 #include "effect_lut.hpp"
 #include "effect_reshade.hpp"
 #include "effect_transfer.hpp"
+#include "effect_settings.hpp"
 #include "effect_state.hpp"
 #include "overlay.hpp"
 
@@ -73,6 +74,47 @@ namespace vkBasalt
         return effectState;
     }
 
+    // the input and output images of an effect
+    std::pair<std::vector<VkImage>, std::vector<VkImage>>
+    getEffectImages(LogicalDevice* pLogicalDevice, LogicalSwapchain* pLogicalSwapchain, size_t index, size_t effectCount)
+    {
+        auto getFakeImages = [pLogicalSwapchain](size_t set) {
+            auto begin = pLogicalSwapchain->fakeImages.begin() + pLogicalSwapchain->imageCount * set;
+            return std::vector<VkImage>(begin, begin + pLogicalSwapchain->imageCount);
+        };
+
+        // the last effect writes to the swapchain images if possible
+        bool useSwapchainImages = index == effectCount - 1 && pLogicalDevice->supportsMutableFormat;
+        return {getFakeImages(index), useSwapchainImages ? pLogicalSwapchain->images : getFakeImages(index + 1)};
+    }
+
+    std::shared_ptr<Effect> createEffect(LogicalDevice*              pLogicalDevice,
+                                         LogicalSwapchain*           pLogicalSwapchain,
+                                         const std::string&          name,
+                                         const std::vector<VkImage>& firstImages,
+                                         const std::vector<VkImage>& secondImages)
+    {
+        VkFormat   format      = pLogicalSwapchain->format;
+        VkFormat   unormFormat = convertToUNORM(format);
+        VkFormat   srgbFormat  = convertToSRGB(format);
+        VkExtent2D imageExtent = pLogicalSwapchain->imageExtent;
+
+        Logger::debug("creating effect " + name);
+        if (name == "fxaa")
+            return std::make_shared<FxaaEffect>(pLogicalDevice, srgbFormat, imageExtent, firstImages, secondImages, pConfig.get());
+        if (name == "cas")
+            return std::make_shared<CasEffect>(pLogicalDevice, unormFormat, imageExtent, firstImages, secondImages, pConfig.get());
+        if (name == "deband")
+            return std::make_shared<DebandEffect>(pLogicalDevice, unormFormat, imageExtent, firstImages, secondImages, pConfig.get());
+        if (name == "smaa")
+            return std::make_shared<SmaaEffect>(pLogicalDevice, unormFormat, imageExtent, firstImages, secondImages, pConfig.get());
+        if (name == "lut")
+            return std::make_shared<LutEffect>(pLogicalDevice, unormFormat, imageExtent, firstImages, secondImages, pConfig.get());
+        if (name == "dls")
+            return std::make_shared<DlsEffect>(pLogicalDevice, unormFormat, imageExtent, firstImages, secondImages, pConfig.get());
+        return std::make_shared<ReshadeEffect>(pLogicalDevice, format, imageExtent, firstImages, secondImages, pConfig.get(), name);
+    }
+
     // the effects of the swapchain, with the ones that are turned off replaced by their bypass
     std::vector<std::shared_ptr<Effect>> getEffectChain(LogicalSwapchain* pLogicalSwapchain)
     {
@@ -88,10 +130,28 @@ namespace vkBasalt
         return effectChain;
     }
 
-    // Writes the command buffers again if effects have been turned on or off since the last time
+    // Applies the changes of the selection and the settings of the effects since the last time
     void updateEffectChain(LogicalDevice* pLogicalDevice, LogicalSwapchain* pLogicalSwapchain)
     {
-        if (pLogicalSwapchain->effectRevision == getEffectState().getRevision())
+        auto              start    = SettingsThrottle::Clock::now();
+        SettingsThrottle& throttle = pLogicalSwapchain->settingsThrottle;
+
+        std::vector<size_t> changedEffects;
+        if (throttle.isDue(pConfig->getRevision(), start))
+        {
+            throttle.setApplied(pConfig->getRevision());
+            for (size_t i = 0; i < pLogicalSwapchain->effectSettings.size(); i++)
+            {
+                std::vector<double> values = getSettingValues(pLogicalSwapchain->effectSettings[i], *pConfig);
+                if (values != pLogicalSwapchain->appliedSettings[i])
+                {
+                    pLogicalSwapchain->appliedSettings[i] = values;
+                    changedEffects.push_back(i);
+                }
+            }
+        }
+
+        if (changedEffects.empty() && pLogicalSwapchain->effectRevision == getEffectState().getRevision())
             return;
 
         // The old command buffers might still be in use. This only happens on user input, so waiting is fine.
@@ -102,6 +162,15 @@ namespace vkBasalt
                                                pLogicalSwapchain->commandBuffersEffect.data());
         pLogicalSwapchain->commandBuffersEffect = allocateCommandBuffer(pLogicalDevice, pLogicalSwapchain->imageCount);
 
+        for (size_t i : changedEffects)
+        {
+            if (pLogicalSwapchain->effects[i]->reloadOptions())
+                continue;
+            size_t effectCount               = pLogicalSwapchain->effectSettings.size();
+            auto [firstImages, secondImages] = getEffectImages(pLogicalDevice, pLogicalSwapchain, i, effectCount);
+            pLogicalSwapchain->effects[i] = createEffect(pLogicalDevice, pLogicalSwapchain, getEffectState().getName(i), firstImages, secondImages);
+        }
+
         bool hasDepth = pLogicalDevice->depthImageViews.size();
         writeCommandBuffers(pLogicalDevice,
                             getEffectChain(pLogicalSwapchain),
@@ -110,6 +179,12 @@ namespace vkBasalt
                             hasDepth ? pLogicalDevice->depthFormats[0] : VK_FORMAT_UNDEFINED,
                             pLogicalSwapchain->commandBuffersEffect);
         Logger::debug("wrote CommandBuffers after effects changed");
+
+        if (!changedEffects.empty())
+        {
+            auto end = SettingsThrottle::Clock::now();
+            throttle.setCost(end - start, end);
+        }
     }
 
     std::mutex globalLock;
@@ -507,81 +582,19 @@ namespace vkBasalt
             createFakeSwapchainImages(pLogicalDevice, pLogicalSwapchain->swapchainCreateInfo, fakeImageCount, pLogicalSwapchain->fakeImageMemory);
         Logger::debug("created fake swapchain images");
 
-        VkFormat unormFormat = convertToUNORM(pLogicalSwapchain->format);
-        VkFormat srgbFormat  = convertToSRGB(pLogicalSwapchain->format);
-
         for (uint32_t i = 0; i < effectStrings.size(); i++)
         {
             Logger::debug("current effectString " + effectStrings[i]);
-            std::vector<VkImage> firstImages(pLogicalSwapchain->fakeImages.begin() + pLogicalSwapchain->imageCount * i,
-                                             pLogicalSwapchain->fakeImages.begin() + pLogicalSwapchain->imageCount * (i + 1));
-            Logger::debug(std::to_string(firstImages.size()) + " images in firstImages");
-            std::vector<VkImage> secondImages;
-            if (i == effectStrings.size() - 1)
-            {
-                secondImages = pLogicalDevice->supportsMutableFormat
-                                   ? pLogicalSwapchain->images
-                                   : std::vector<VkImage>(pLogicalSwapchain->fakeImages.end() - pLogicalSwapchain->imageCount,
-                                                          pLogicalSwapchain->fakeImages.end());
-                Logger::debug("using swapchain images as second images");
-            }
-            else
-            {
-                secondImages = std::vector<VkImage>(pLogicalSwapchain->fakeImages.begin() + pLogicalSwapchain->imageCount * (i + 1),
-                                                    pLogicalSwapchain->fakeImages.begin() + pLogicalSwapchain->imageCount * (i + 2));
-                Logger::debug("not using swapchain images as second images");
-            }
-            Logger::debug(std::to_string(secondImages.size()) + " images in secondImages");
+            auto [firstImages, secondImages] = getEffectImages(pLogicalDevice, pLogicalSwapchain, i, effectStrings.size());
             pLogicalSwapchain->bypasses.push_back(std::shared_ptr<Effect>(new TransferEffect(
                 pLogicalDevice, pLogicalSwapchain->format, pLogicalSwapchain->imageExtent, firstImages, secondImages, pConfig.get())));
-            if (effectStrings[i] == std::string("fxaa"))
-            {
-                pLogicalSwapchain->effects.push_back(std::shared_ptr<Effect>(
-                    new FxaaEffect(pLogicalDevice, srgbFormat, pLogicalSwapchain->imageExtent, firstImages, secondImages, pConfig.get())));
-                Logger::debug("created FxaaEffect");
-            }
-            else if (effectStrings[i] == std::string("cas"))
-            {
-                pLogicalSwapchain->effects.push_back(std::shared_ptr<Effect>(
-                    new CasEffect(pLogicalDevice, unormFormat, pLogicalSwapchain->imageExtent, firstImages, secondImages, pConfig.get())));
-                Logger::debug("created CasEffect");
-            }
-            else if (effectStrings[i] == std::string("deband"))
-            {
-                pLogicalSwapchain->effects.push_back(std::shared_ptr<Effect>(
-                    new DebandEffect(pLogicalDevice, unormFormat, pLogicalSwapchain->imageExtent, firstImages, secondImages, pConfig.get())));
-                Logger::debug("created DebandEffect");
-            }
-            else if (effectStrings[i] == std::string("smaa"))
-            {
-                pLogicalSwapchain->effects.push_back(std::shared_ptr<Effect>(
-                    new SmaaEffect(pLogicalDevice, unormFormat, pLogicalSwapchain->imageExtent, firstImages, secondImages, pConfig.get())));
-                Logger::debug("created SmaaEffect");
-            }
-            else if (effectStrings[i] == std::string("lut"))
-            {
-                pLogicalSwapchain->effects.push_back(std::shared_ptr<Effect>(
-                    new LutEffect(pLogicalDevice, unormFormat, pLogicalSwapchain->imageExtent, firstImages, secondImages, pConfig.get())));
-                Logger::debug("created LutEffect");
-            }
-            else if (effectStrings[i] == std::string("dls"))
-            {
-                pLogicalSwapchain->effects.push_back(std::shared_ptr<Effect>(
-                    new DlsEffect(pLogicalDevice, unormFormat, pLogicalSwapchain->imageExtent, firstImages, secondImages, pConfig.get())));
-                Logger::debug("created DlsEffect");
-            }
-            else
-            {
-                pLogicalSwapchain->effects.push_back(std::shared_ptr<Effect>(new ReshadeEffect(pLogicalDevice,
-                                                                                               pLogicalSwapchain->format,
-                                                                                               pLogicalSwapchain->imageExtent,
-                                                                                               firstImages,
-                                                                                               secondImages,
-                                                                                               pConfig.get(),
-                                                                                               effectStrings[i])));
-                Logger::debug("created ReshadeEffect");
-            }
+            pLogicalSwapchain->effects.push_back(createEffect(pLogicalDevice, pLogicalSwapchain, effectStrings[i], firstImages, secondImages));
+
+            auto pReshadeEffect = std::dynamic_pointer_cast<ReshadeEffect>(pLogicalSwapchain->effects.back());
+            pLogicalSwapchain->effectSettings.push_back(pReshadeEffect ? pReshadeEffect->getSettings() : getBuiltinSettings(effectStrings[i]));
+            pLogicalSwapchain->appliedSettings.push_back(getSettingValues(pLogicalSwapchain->effectSettings.back(), *pConfig));
         }
+        pLogicalSwapchain->settingsThrottle.setApplied(pConfig->getRevision());
 
         if (!pLogicalDevice->supportsMutableFormat)
         {
@@ -701,7 +714,8 @@ namespace vkBasalt
                 }
                 if (overlayOpened)
                     pLogicalSwapchain->pOverlay->show();
-                overlayCommandBuffer = pLogicalSwapchain->pOverlay->draw(index, effectState, overlayFence);
+                overlayCommandBuffer =
+                    pLogicalSwapchain->pOverlay->draw(index, effectState, pLogicalSwapchain->effectSettings, *pConfig, overlayFence);
             }
 
             updateEffectChain(pLogicalDevice, pLogicalSwapchain);

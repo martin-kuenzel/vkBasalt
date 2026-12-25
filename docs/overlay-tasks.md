@@ -15,6 +15,10 @@ effects on and off while the game is running, all at once or one by one.
   Turning an effect off replaces it with a copy from its input to its output, so
   nothing has to be recompiled or reallocated. Only the command buffers are
   recorded again. With no effect left, the existing "no effect" path is used.
+- **Settings are options of the config** that are replaced in memory. They end up in
+  the pipelines as specialization constants, so only the affected effects are created
+  again, or just the pipelines for ReShade shaders. Slow effects wait until the value
+  has settled.
 - **Input is polled through X11**, like the existing toggle key. The mouse position
   is read relative to the window the Vulkan surface was created for. Everything is
   also usable with the keyboard, because many games capture the mouse.
@@ -37,6 +41,7 @@ goes to `main` through a pull request.
 | 6 | `task/06-overlay` | renderer, GUI, `overlayKey` option | effects can be switched by mouse and keyboard |
 | 7 | `task/07-docs` | README and example config | |
 | 8 | `task/08-remove-all-buttons` | remove "All on"/"All off", the main switch already covers it | |
+| 9 | `task/09-effect-settings` | change the options of the effects in the overlay | sliders change the image, unit test passes |
 
 ## Needs manual testing
 

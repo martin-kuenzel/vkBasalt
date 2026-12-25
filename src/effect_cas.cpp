@@ -11,6 +11,7 @@
 #include "shader.hpp"
 #include "sampler.hpp"
 
+#include "effect_settings.hpp"
 #include "shader_sources.hpp"
 
 namespace vkBasalt
@@ -23,7 +24,7 @@ namespace vkBasalt
                          Config*              pConfig)
     {
 
-        float sharpness = pConfig->getOption<float>("casSharpness", 0.4f);
+        float sharpness = pConfig->getOption<float>("casSharpness", defaults::casSharpness);
 
         vertexCode   = full_screen_triangle_vert;
         fragmentCode = cas_frag;

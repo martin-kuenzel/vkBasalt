@@ -11,6 +11,7 @@
 #include "shader.hpp"
 #include "sampler.hpp"
 
+#include "effect_settings.hpp"
 #include "shader_sources.hpp"
 
 namespace vkBasalt
@@ -22,8 +23,8 @@ namespace vkBasalt
                          std::vector<VkImage> outputImages,
                          Config*              pConfig)
     {
-        float sharpness = pConfig->getOption<float>("dlsSharpness", 0.5f);
-        float denoise   = pConfig->getOption<float>("dlsDenoise", 0.17f);
+        float sharpness = pConfig->getOption<float>("dlsSharpness", defaults::dlsSharpness);
+        float denoise   = pConfig->getOption<float>("dlsDenoise", defaults::dlsDenoise);
 
         float specData[2] = {sharpness, denoise};
 

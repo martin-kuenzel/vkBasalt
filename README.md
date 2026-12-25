@@ -115,8 +115,9 @@ The [END key](https://en.wikipedia.org/wiki/End_key) opens and closes an overlay
 
 - `Effects active` turns everything on or off, like the HOME key. The selection of the single effects is kept.
 - Every effect has its own checkbox.
+- `Settings` below an effect contains its options, like the sharpness of `cas`. Changes are applied immediately, or as soon as the slider stops if that takes too long. `Reset` goes back to the values of the config file.
 
-The overlay can be used with the mouse, or with the arrow keys and space or enter if the game captures the mouse.
+The overlay can be used with the mouse, or with the arrow keys and space or enter if the game captures the mouse. To move a slider with the keyboard, press space or enter, change it with left and right and press space or enter again.
 
 Only the effects listed in `effects` are available. To have more effects at hand without using them from the start, add them to `disabledEffects` as well:
 
@@ -126,6 +127,7 @@ disabledEffects = smaa:lut
 ```
 
 Good to know:
+- Effects with the same option share its value, e.g. both effects of `effects = cas:cas`.
 - An effect that is turned off is replaced by a copy of the image, which is cheap but not entirely free. If all effects are off, only a single copy is left.
 - The selection is not saved, the next start uses the config file again.
 - The game still receives the input while the overlay is open.
@@ -157,4 +159,4 @@ No. Shaders that need multiple techniques do not work, there might still be prob
 #### You said that "depth buffer access isn't ready yet", what does this mean?
 There is a wip version that you can enable with `depthCapture = on`. It will lead to many problems especially on non nvidia hardware. Also the selected depth buffer isn't always the one you would want.
 #### Is there a way to change settings for reshade shaders?
-There is some support for it [#46](https://github.com/DadSchoorse/vkBasalt/pull/46). One easy way so to simply edit the shader file.
+Yes, in the [Overlay](#overlay) or by adding the name of the variable to the config file, e.g. `Strength = 0.5` for `uniform float Strength`. Vectors like colors are not available in the overlay, since all of their components would get the same value. The same goes for variables that have the name of an effect in `effects`. For everything else you can edit the shader file.

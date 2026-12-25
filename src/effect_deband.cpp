@@ -11,6 +11,7 @@
 #include "shader.hpp"
 #include "sampler.hpp"
 
+#include "effect_settings.hpp"
 #include "shader_sources.hpp"
 
 namespace vkBasalt
@@ -44,11 +45,11 @@ namespace vkBasalt
         debandOptions.reverseScreenHeight = 1.0f / imageExtent.height;
 
         // get Options
-        debandOptions.debandAvgdiff = pConfig->getOption<float>("debandAvgdiff", 3.4f);
-        debandOptions.debandMaxdiff = pConfig->getOption<float>("debandMaxdiff", 6.8f);
-        debandOptions.debandMiddiff = pConfig->getOption<float>("debandMiddiff", 3.3f);
-        debandOptions.range         = pConfig->getOption<float>("debandRange", 16.0f);
-        debandOptions.iterations    = pConfig->getOption<int32_t>("debandIterations", 4);
+        debandOptions.debandAvgdiff = pConfig->getOption<float>("debandAvgdiff", defaults::debandAvgdiff);
+        debandOptions.debandMaxdiff = pConfig->getOption<float>("debandMaxdiff", defaults::debandMaxdiff);
+        debandOptions.debandMiddiff = pConfig->getOption<float>("debandMiddiff", defaults::debandMiddiff);
+        debandOptions.range         = pConfig->getOption<float>("debandRange", defaults::debandRange);
+        debandOptions.iterations    = pConfig->getOption<int32_t>("debandIterations", defaults::debandIterations);
 
         std::vector<VkSpecializationMapEntry> specMapEntrys(9);
         for (uint32_t i = 0; i < specMapEntrys.size(); i++)

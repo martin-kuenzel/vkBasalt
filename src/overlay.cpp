@@ -12,6 +12,106 @@
 
 namespace vkBasalt
 {
+    namespace
+    {
+        void buildSetting(const EffectSetting& setting, Config& config)
+        {
+            // enter would open a text input otherwise, but there is no input of numbers
+            constexpr ImGuiSliderFlags flags = ImGuiSliderFlags_NoInput;
+
+            const char* label   = setting.label.c_str();
+            double      value   = setting.getValue(config);
+            bool        changed = false;
+
+            ImGui::PushID(setting.name.c_str());
+            switch (setting.type)
+            {
+                case EffectSetting::Type::Bool:
+                {
+                    bool checked = value != 0.0;
+                    changed      = ImGui::Checkbox(label, &checked);
+                    value        = checked;
+                    break;
+                }
+                case EffectSetting::Type::Int:
+                {
+                    int number = int(value);
+                    changed    = setting.hasRange() ? ImGui::SliderInt(label, &number, int(setting.min), int(setting.max), "%d", flags)
+                                                    : ImGui::DragInt(label, &number, 0.1f, 0, 0, "%d", flags);
+                    value      = number;
+                    break;
+                }
+                case EffectSetting::Type::Float:
+                {
+                    float       number = float(value);
+                    std::string format = "%." + std::to_string(setting.getPrecision()) + "f";
+                    float       speed  = setting.step > 0.0 ? float(setting.step) : 0.01f;
+                    changed = setting.hasRange() ? ImGui::SliderFloat(label, &number, float(setting.min), float(setting.max), format.c_str(), flags)
+                                                 : ImGui::DragFloat(label, &number, speed, 0.0f, 0.0f, format.c_str(), flags);
+                    value   = number;
+                    break;
+                }
+                case EffectSetting::Type::Choice:
+                {
+                    bool        known   = value >= 0.0 && value < setting.items.size();
+                    std::string preview = known ? setting.items[size_t(value)] : std::to_string(int(value));
+                    if (ImGui::BeginCombo(label, preview.c_str()))
+                    {
+                        for (size_t i = 0; i < setting.items.size(); i++)
+                        {
+                            ImGui::PushID(int(i));
+                            if (ImGui::Selectable(setting.items[i].c_str(), value == i))
+                            {
+                                value   = i;
+                                changed = true;
+                            }
+                            if (value == i)
+                                ImGui::SetItemDefaultFocus();
+                            ImGui::PopID();
+                        }
+                        ImGui::EndCombo();
+                    }
+                    break;
+                }
+            }
+            ImGui::PopID();
+
+            if (!setting.tooltip.empty() && ImGui::BeginItemTooltip())
+            {
+                ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.0f);
+                ImGui::TextUnformatted(setting.tooltip.c_str());
+                ImGui::PopTextWrapPos();
+                ImGui::EndTooltip();
+            }
+
+            if (changed)
+                setting.setValue(config, value);
+        }
+
+        void buildSettings(const std::vector<EffectSetting>& settings, Config& config)
+        {
+            if (settings.empty() || !ImGui::TreeNode("Settings"))
+                return;
+
+            ImGui::PushItemWidth(ImGui::GetFontSize() * 12.0f);
+            for (const EffectSetting& setting : settings)
+            {
+                buildSetting(setting, config);
+            }
+            ImGui::PopItemWidth();
+
+            if (ImGui::SmallButton("Reset"))
+            {
+                for (const EffectSetting& setting : settings)
+                {
+                    config.resetOption(setting.name);
+                }
+            }
+            ImGui::SetItemTooltip("Use the values of the config file again");
+            ImGui::TreePop();
+        }
+    } // namespace
+
     Overlay::Overlay(LogicalDevice* pLogicalDevice, VkFormat format, VkExtent2D imageExtent, std::vector<VkImage> images, uint32_t window) :
         imageExtent(imageExtent), window(window)
     {
@@ -82,7 +182,7 @@ namespace vkBasalt
         io.AddMouseButtonEvent(ImGuiMouseButton_Middle, pointer.focused && pointer.middle);
     }
 
-    void Overlay::buildWindow(EffectState& effectState)
+    void Overlay::buildWindow(EffectState& effectState, const std::vector<std::vector<EffectSetting>>& effectSettings, Config& config)
     {
         if (appearing)
             ImGui::SetNextWindowFocus();
@@ -108,6 +208,8 @@ namespace vkBasalt
             bool enabled = effectState.isEnabled(i);
             if (ImGui::Checkbox(effectState.getName(i).c_str(), &enabled))
                 effectState.setEnabled(i, enabled);
+            if (i < effectSettings.size())
+                buildSettings(effectSettings[i], config);
             ImGui::PopID();
         }
         ImGui::EndDisabled();
@@ -115,12 +217,13 @@ namespace vkBasalt
         ImGui::End();
     }
 
-    VkCommandBuffer Overlay::draw(uint32_t imageIndex, EffectState& effectState, VkFence& fence)
+    VkCommandBuffer Overlay::draw(
+        uint32_t imageIndex, EffectState& effectState, const std::vector<std::vector<EffectSetting>>& effectSettings, Config& config, VkFence& fence)
     {
         ImGui::SetCurrentContext(pContext);
         updateInput();
         ImGui::NewFrame();
-        buildWindow(effectState);
+        buildWindow(effectState, effectSettings, config);
         ImGui::Render();
         return pRenderer->render(imageIndex, ImGui::GetDrawData(), fence);
     }

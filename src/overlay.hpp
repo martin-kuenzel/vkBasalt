@@ -7,6 +7,8 @@
 
 #include "vulkan_include.hpp"
 
+#include "config.hpp"
+#include "effect_settings.hpp"
 #include "effect_state.hpp"
 #include "logical_device.hpp"
 #include "overlay_renderer.hpp"
@@ -15,7 +17,7 @@ struct ImGuiContext;
 
 namespace vkBasalt
 {
-    // The GUI to turn the effects on and off, every swapchain has its own
+    // The GUI to turn the effects on and off and to change their settings, every swapchain has its own
     class Overlay
     {
     public:
@@ -25,8 +27,13 @@ namespace vkBasalt
         Overlay& operator=(const Overlay&) = delete;
         ~Overlay();
 
-        // Handles the input, applies it to the effectState and draws the GUI. See OverlayRenderer::render
-        VkCommandBuffer draw(uint32_t imageIndex, EffectState& effectState, VkFence& fence);
+        // Handles the input, applies it to the effectState and the config and draws the GUI. See OverlayRenderer::render
+        // The effectSettings belong to the effects of the effectState.
+        VkCommandBuffer draw(uint32_t                                       imageIndex,
+                             EffectState&                                   effectState,
+                             const std::vector<std::vector<EffectSetting>>& effectSettings,
+                             Config&                                        config,
+                             VkFence&                                       fence);
 
         // Has to be called when the overlay is shown again after it was hidden
         void show();
@@ -40,7 +47,7 @@ namespace vkBasalt
         bool                                  appearing = true;
 
         void updateInput();
-        void buildWindow(EffectState& effectState);
+        void buildWindow(EffectState& effectState, const std::vector<std::vector<EffectSetting>>& effectSettings, Config& config);
     };
 } // namespace vkBasalt
 
