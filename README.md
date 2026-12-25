@@ -116,6 +116,7 @@ The [END key](https://en.wikipedia.org/wiki/End_key) opens and closes an overlay
 - `Effects active` turns everything on or off, like the HOME key. The selection of the single effects is kept.
 - Every effect has its own checkbox.
 - `Settings` below an effect contains its options, like the sharpness of `cas`. Changes are applied immediately, or as soon as the slider stops if that takes too long. `Reset` goes back to the values of the config file.
+- `Save` writes the changes to the config file, see [Saving](#saving). Without it they are lost when the game is closed.
 
 The overlay can be used with the mouse, or with the arrow keys and space or enter if the game captures the mouse. To move a slider with the keyboard, press space or enter, change it with left and right and press space or enter again.
 
@@ -129,7 +130,6 @@ disabledEffects = smaa:lut
 Good to know:
 - Effects with the same option share its value, e.g. both effects of `effects = cas:cas`.
 - An effect that is turned off is replaced by a copy of the image, which is cheap but not entirely free. If all effects are off, only a single copy is left.
-- The selection is not saved, the next start uses the config file again.
 - The mouse and the keyboard are blocked for the game while the overlay is open, see below.
 - Like the HOME key, this needs X11 or XWayland.
 
@@ -140,6 +140,14 @@ While the overlay is open and the game has the focus, mouse and keyboard events 
 - Keys and buttons that are already held stay with the game until they are released. The game also sees the key press that opens the overlay, but not the one that closes it, unless the key is held for longer than a second.
 - Shortcuts of the desktop with Alt or Super, e.g. Alt+Tab, still work, because nothing is blocked while one of these keys is held. Other global shortcuts, e.g. the volume keys or Super on its own, don't work until the overlay is closed.
 - If the game stops drawing, it gets the input back after about a second. This doesn't work if the whole process is stopped, e.g. by a debugger.
+
+#### Saving
+
+`Save` in the overlay changes the options of the effects, `disabledEffects` and `enableOnLaunch` (the state of `Effects active`, also if it was changed with the HOME key). Only the options that were changed are written, everything else in the file, like comments, stays as it is.
+
+The changes are written to the config file that was loaded. System-wide files, like the ones in `/etc`, are never changed. If one of them was loaded, or there is no config file at all, `$XDG_CONFIG_HOME/vkBasalt/vkBasalt.conf` or `~/.config/vkBasalt/vkBasalt.conf` is created as a changed copy and used from then on. The same happens if the file in `XDG_DATA_HOME` is read-only. The other files have precedence over that copy, so the overlay shows an error if they are read-only.
+
+An effect that is used more than once, e.g. `effects = cas:cas`, can only be saved as turned off if all of its uses are off, since `disabledEffects` contains names.
 
 #### Debug Output
 
