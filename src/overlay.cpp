@@ -12,8 +12,9 @@
 
 namespace vkBasalt
 {
-    Overlay::Overlay(LogicalDevice* pLogicalDevice, VkFormat format, VkExtent2D imageExtent, std::vector<VkImage> images, uint32_t window) :
-        imageExtent(imageExtent), window(window)
+    Overlay::Overlay(
+        LogicalDevice* pLogicalDevice, VkFormat format, VkExtent2D imageExtent, std::vector<VkImage> images, uint32_t window, bool blockInput) :
+        imageExtent(imageExtent), window(window), blockInput(blockInput)
     {
         pContext = ImGui::CreateContext();
         ImGui::SetCurrentContext(pContext);
@@ -39,6 +40,7 @@ namespace vkBasalt
 
     Overlay::~Overlay()
     {
+        unblockInputX11(window);
         pRenderer.reset();
         ImGui::DestroyContext(pContext);
     }
@@ -46,6 +48,12 @@ namespace vkBasalt
     void Overlay::show()
     {
         appearing = true;
+    }
+
+    void Overlay::hide()
+    {
+        if (blockInput)
+            blockInputX11(window, nullptr);
     }
 
     void Overlay::updateInput()
@@ -80,6 +88,14 @@ namespace vkBasalt
         io.AddMouseButtonEvent(ImGuiMouseButton_Left, pointer.focused && pointer.left);
         io.AddMouseButtonEvent(ImGuiMouseButton_Right, pointer.focused && pointer.right);
         io.AddMouseButtonEvent(ImGuiMouseButton_Middle, pointer.focused && pointer.middle);
+
+        if (blockInput)
+        {
+            BlockResult result = blockInputX11(window, &pointer);
+            io.AddMouseWheelEvent(result.wheelX, result.wheelY);
+            pointerLeakTime  = result.pointerLeaks ? pointerLeakTime + io.DeltaTime : 0.0f;
+            keyboardLeakTime = result.keyboardLeaks ? keyboardLeakTime + io.DeltaTime : 0.0f;
+        }
     }
 
     void Overlay::buildWindow(EffectState& effectState)
@@ -111,6 +127,15 @@ namespace vkBasalt
             ImGui::PopID();
         }
         ImGui::EndDisabled();
+
+        // not for the moment until a key is released
+        bool pointerLeaks  = pointerLeakTime > 1.0f;
+        bool keyboardLeaks = keyboardLeakTime > 1.0f;
+        if (pointerLeaks || keyboardLeaks)
+        {
+            const char* device = !keyboardLeaks ? "mouse" : !pointerLeaks ? "keyboard" : "mouse and keyboard";
+            ImGui::TextDisabled("The game still receives the %s input", device);
+        }
 
         ImGui::End();
     }

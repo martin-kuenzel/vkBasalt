@@ -697,11 +697,16 @@ namespace vkBasalt
                                                                             pLogicalSwapchain->format,
                                                                             pLogicalSwapchain->imageExtent,
                                                                             pLogicalSwapchain->images,
-                                                                            window != surfaceWindowMap.end() ? window->second : 0);
+                                                                            window != surfaceWindowMap.end() ? window->second : 0,
+                                                                            pConfig->getOption<bool>("overlayBlockInput", true));
                 }
                 if (overlayOpened)
                     pLogicalSwapchain->pOverlay->show();
                 overlayCommandBuffer = pLogicalSwapchain->pOverlay->draw(index, effectState, overlayFence);
+            }
+            else if (pLogicalSwapchain->pOverlay)
+            {
+                pLogicalSwapchain->pOverlay->hide();
             }
 
             updateEffectChain(pLogicalDevice, pLogicalSwapchain);

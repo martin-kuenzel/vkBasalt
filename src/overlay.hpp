@@ -20,7 +20,9 @@ namespace vkBasalt
     {
     public:
         // window is the X11 window of the swapchain or 0 if it is unknown
-        Overlay(LogicalDevice* pLogicalDevice, VkFormat format, VkExtent2D imageExtent, std::vector<VkImage> images, uint32_t window);
+        // blockInput keeps the input away from the game while the overlay is open
+        Overlay(
+            LogicalDevice* pLogicalDevice, VkFormat format, VkExtent2D imageExtent, std::vector<VkImage> images, uint32_t window, bool blockInput);
         Overlay(const Overlay&)            = delete;
         Overlay& operator=(const Overlay&) = delete;
         ~Overlay();
@@ -31,6 +33,9 @@ namespace vkBasalt
         // Has to be called when the overlay is shown again after it was hidden
         void show();
 
+        // Has to be called instead of draw while the overlay is hidden
+        void hide();
+
     private:
         VkExtent2D                            imageExtent;
         uint32_t                              window;
@@ -38,6 +43,9 @@ namespace vkBasalt
         std::unique_ptr<OverlayRenderer>      pRenderer;
         std::chrono::steady_clock::time_point lastFrame;
         bool                                  appearing = true;
+        bool                                  blockInput;
+        float                                 pointerLeakTime  = 0.0f; // how long the game gets the input although it shouldn't
+        float                                 keyboardLeakTime = 0.0f;
 
         void updateInput();
         void buildWindow(EffectState& effectState);
