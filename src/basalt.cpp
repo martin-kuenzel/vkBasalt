@@ -70,6 +70,45 @@ namespace vkBasalt
         return effectState;
     }
 
+    // the effects of the swapchain, with the ones that are turned off replaced by their bypass
+    std::vector<std::shared_ptr<Effect>> getEffectChain(LogicalSwapchain* pLogicalSwapchain)
+    {
+        EffectState& effectState = getEffectState();
+
+        std::vector<std::shared_ptr<Effect>> effectChain = pLogicalSwapchain->effects;
+        for (size_t i = 0; i < pLogicalSwapchain->bypasses.size(); i++)
+        {
+            if (!effectState.isEnabled(i))
+                effectChain[i] = pLogicalSwapchain->bypasses[i];
+        }
+        pLogicalSwapchain->effectRevision = effectState.getRevision();
+        return effectChain;
+    }
+
+    // Writes the command buffers again if effects have been turned on or off since the last time
+    void updateEffectChain(LogicalDevice* pLogicalDevice, LogicalSwapchain* pLogicalSwapchain)
+    {
+        if (pLogicalSwapchain->effectRevision == getEffectState().getRevision())
+            return;
+
+        // The old command buffers might still be in use. This only happens on user input, so waiting is fine.
+        pLogicalDevice->vkd.QueueWaitIdle(pLogicalDevice->queue);
+        pLogicalDevice->vkd.FreeCommandBuffers(pLogicalDevice->device,
+                                               pLogicalDevice->commandPool,
+                                               pLogicalSwapchain->commandBuffersEffect.size(),
+                                               pLogicalSwapchain->commandBuffersEffect.data());
+        pLogicalSwapchain->commandBuffersEffect = allocateCommandBuffer(pLogicalDevice, pLogicalSwapchain->imageCount);
+
+        bool hasDepth = pLogicalDevice->depthImageViews.size();
+        writeCommandBuffers(pLogicalDevice,
+                            getEffectChain(pLogicalSwapchain),
+                            hasDepth ? pLogicalDevice->depthImages[0] : VK_NULL_HANDLE,
+                            hasDepth ? pLogicalDevice->depthImageViews[0] : VK_NULL_HANDLE,
+                            hasDepth ? pLogicalDevice->depthFormats[0] : VK_FORMAT_UNDEFINED,
+                            pLogicalSwapchain->commandBuffersEffect);
+        Logger::debug("wrote CommandBuffers after effects changed");
+    }
+
     std::mutex globalLock;
 #ifdef _GCC_
     using scoped_lock __attribute__((unused)) = std::lock_guard<std::mutex>;
@@ -440,6 +479,8 @@ namespace vkBasalt
                 Logger::debug("not using swapchain images as second images");
             }
             Logger::debug(std::to_string(secondImages.size()) + " images in secondImages");
+            pLogicalSwapchain->bypasses.push_back(std::shared_ptr<Effect>(new TransferEffect(
+                pLogicalDevice, pLogicalSwapchain->format, pLogicalSwapchain->imageExtent, firstImages, secondImages, pConfig.get())));
             if (effectStrings[i] == std::string("fxaa"))
             {
                 pLogicalSwapchain->effects.push_back(std::shared_ptr<Effect>(
@@ -512,7 +553,7 @@ namespace vkBasalt
                       + convertToString(swapchain));
 
         writeCommandBuffers(
-            pLogicalDevice, pLogicalSwapchain->effects, depthImage, depthImageView, depthFormat, pLogicalSwapchain->commandBuffersEffect);
+            pLogicalDevice, getEffectChain(pLogicalSwapchain), depthImage, depthImageView, depthFormat, pLogicalSwapchain->commandBuffersEffect);
         Logger::debug("wrote CommandBuffers");
 
         pLogicalSwapchain->semaphores = createSemaphores(pLogicalDevice, pLogicalSwapchain->imageCount);
@@ -578,7 +619,9 @@ namespace vkBasalt
         std::vector<VkSemaphore> presentSemaphores;
         presentSemaphores.reserve(pPresentInfo->swapchainCount);
 
-        std::vector<VkPipelineStageFlags> waitStages(pPresentInfo->waitSemaphoreCount, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+        // the first thing that reads the image is either an effect or a copy
+        std::vector<VkPipelineStageFlags> waitStages(pPresentInfo->waitSemaphoreCount,
+                                                     VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT);
 
         for (unsigned int i = 0; i < (*pPresentInfo).swapchainCount; i++)
         {
@@ -590,6 +633,8 @@ namespace vkBasalt
             {
                 effect->updateEffect();
             }
+
+            updateEffectChain(pLogicalDevice, pLogicalSwapchain);
 
             VkSubmitInfo submitInfo;
             submitInfo.sType              = VK_STRUCTURE_TYPE_SUBMIT_INFO;
@@ -707,8 +752,12 @@ namespace vkBasalt
                         pLogicalSwapchain->commandBuffersEffect = allocateCommandBuffer(pLogicalDevice, pLogicalSwapchain->imageCount);
                         Logger::debug("allocated CommandBuffers for swapchain " + convertToString(it.first));
 
-                        writeCommandBuffers(
-                            pLogicalDevice, pLogicalSwapchain->effects, image, depthImageView, depthFormat, pLogicalSwapchain->commandBuffersEffect);
+                        writeCommandBuffers(pLogicalDevice,
+                                            getEffectChain(pLogicalSwapchain),
+                                            image,
+                                            depthImageView,
+                                            depthFormat,
+                                            pLogicalSwapchain->commandBuffersEffect);
                         Logger::debug("wrote CommandBuffers");
                     }
                 }
@@ -758,7 +807,7 @@ namespace vkBasalt
                             Logger::debug("allocated CommandBuffers for swapchain " + convertToString(it.first));
 
                             writeCommandBuffers(pLogicalDevice,
-                                                pLogicalSwapchain->effects,
+                                                getEffectChain(pLogicalSwapchain),
                                                 depthImage,
                                                 depthImageView,
                                                 depthFormat,

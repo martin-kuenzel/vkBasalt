@@ -29,6 +29,8 @@ namespace vkBasalt
         std::vector<VkCommandBuffer>         commandBuffersNoEffect;
         std::vector<VkSemaphore>             semaphores;
         std::vector<std::shared_ptr<Effect>> effects;
+        std::vector<std::shared_ptr<Effect>> bypasses; // copy the input to the output for effects that are turned off
+        uint64_t                             effectRevision; // the EffectState revision that commandBuffersEffect was written for
         std::shared_ptr<Effect>              defaultTransfer;
         VkDeviceMemory                       fakeImageMemory;
 

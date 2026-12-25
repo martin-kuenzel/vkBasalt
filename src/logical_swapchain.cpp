@@ -7,6 +7,7 @@ namespace vkBasalt
         if (imageCount > 0)
         {
             effects.clear();
+            bypasses.clear();
             defaultTransfer.reset();
 
             pLogicalDevice->vkd.FreeCommandBuffers(
