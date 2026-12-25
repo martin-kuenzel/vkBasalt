@@ -54,7 +54,13 @@ namespace vkBasalt
         float                                 pointerLeakTime  = 0.0f; // how long the game gets the input although it shouldn't
         float                                 keyboardLeakTime = 0.0f;
 
+        Config::SaveResult saveResult;
+        bool               showSaveResult = false;
+        float              footerWidth    = 0.0f;
+        float              footerHeight   = 0.0f;
+
         void updateInput();
+        void buildSaveButton(EffectState& effectState, Config& config);
         void buildWindow(EffectState& effectState, const std::vector<std::vector<EffectSetting>>& effectSettings, Config& config);
     };
 } // namespace vkBasalt
