@@ -18,7 +18,7 @@ This is one of my first projects ever, so expect it to have bugs. Use it at your
 ### Dependencies
 Before building, you will need:
 - GCC >= 9
-- X11 development files
+- X11 and XCB development files
 - glslang
 - SPIR-V Headers
 - Vulkan Headers
@@ -109,6 +109,29 @@ reshadeIncludePath = /home/user/reshade-shaders/Shaders
 The [HOME key](https://en.wikipedia.org/wiki/Home_key) can be used to disable and re-enable the applied effects, the key can also be changed in the config file. This is based on X11 so it won't work on pure wayland. It **should** however at least not crash without X11.
 
 
+#### Overlay
+
+The [END key](https://en.wikipedia.org/wiki/End_key) opens and closes an overlay to control the effects while the game is running. The key can be changed with `overlayKey` in the config file.
+
+- `Effects active` turns everything on or off, like the HOME key. The selection of the single effects is kept.
+- Every effect has its own checkbox.
+- `All on` and `All off` change all checkboxes at once.
+
+The overlay can be used with the mouse, or with the arrow keys and space or enter if the game captures the mouse.
+
+Only the effects listed in `effects` are available. To have more effects at hand without using them from the start, add them to `disabledEffects` as well:
+
+```ini
+effects = smaa:cas:lut
+disabledEffects = smaa:lut
+```
+
+Good to know:
+- An effect that is turned off is replaced by a copy of the image, which is cheap but not entirely free. If all effects are off, only a single copy is left.
+- The selection is not saved, the next start uses the config file again.
+- The game still receives the input while the overlay is open.
+- Like the HOME key, this needs X11 or XWayland.
+
 #### Debug Output
 
 The amount of debug output can be set with the `VKBASALT_LOG_LEVEL` env var, e.g. `VKBASALT_LOG_LEVEL=debug`. Possible values are: `trace, debug, info, warn, error, none`.
@@ -126,8 +149,8 @@ Yes.
 Maybe. To my knowledge this hasn't happened yet but don't blame me if your frog dies.
 #### Will there be a openGl version?
 No. I don't know anything about openGl and I don't want to either. Also openGl has no layer system like vulkan.
-#### Will there be a GUI in the future?
-Maybe, but not soon.
+#### Is there a GUI?
+Yes, see [Overlay](#overlay).
 #### So is vkBasalt just a reshade port for linux?
 Not really, most of the code was written from scratch. vkBasalt directly uses reshade source code for the shader compiler (thanks [@crosire](https://github.com/crosire)), but that's about it.
 #### Does every reshade shader work?
