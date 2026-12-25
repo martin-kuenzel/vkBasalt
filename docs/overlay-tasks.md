@@ -1,0 +1,47 @@
+# In-game overlay: design and tasks
+
+Goal: a GUI that is drawn on top of the running game and allows to turn the
+effects on and off while the game is running, all at once or one by one.
+
+## Design
+
+- **Overlay instead of an external window.** vkBasalt already owns the last step
+  before presenting, so the GUI is drawn there. It works in fullscreen and needs
+  no communication with a second process.
+- **Dear ImGui** builds the widgets. Its stock Vulkan backend is not used, since a
+  layer has to call the next layer through its own dispatch table. A small
+  renderer based on the existing helpers replaces it.
+- **Every loaded effect gets a bypass.** The effects form a fixed chain of images.
+  Turning an effect off replaces it with a copy from its input to its output, so
+  nothing has to be recompiled or reallocated. Only the command buffers are
+  recorded again. With no effect left, the existing "no effect" path is used.
+- **Input is polled through X11**, like the existing toggle key. The mouse position
+  is read relative to the window the Vulkan surface was created for. Everything is
+  also usable with the keyboard, because many games capture the mouse.
+
+## Branching model
+
+`main` <- `dev` <- `task/NN-name`. Every task has its own branch that starts at
+`dev` and is merged back with a merge commit once it builds and is tested. `dev`
+goes to `main` through a pull request.
+
+## Tasks
+
+| # | Branch | Content | Done when |
+| --- | --- | --- | --- |
+| 1 | `task/01-plan` | this document | |
+| 2 | `task/02-effect-state` | which effects are on, `disabledEffects` option | unit test passes |
+| 3 | `task/03-live-toggle` | bypasses, record command buffers after a change | output matches the selected effects |
+| 4 | `task/04-overlay-input` | window of a surface, mouse and focus state | no crash without X11 or window |
+| 5 | `task/05-imgui` | bundle Dear ImGui | builds as a static library |
+| 6 | `task/06-overlay` | renderer, GUI, `overlayKey` option | effects can be switched by mouse and keyboard |
+| 7 | `task/07-docs` | README and example config | |
+
+## Needs manual testing
+
+These need real hardware or games and are not covered by the tasks above:
+
+- AMD, Intel and NVIDIA drivers
+- games through Proton/Wine (DXVK, vkd3d) and gamescope
+- 32 bit builds
+- HDR swapchains
