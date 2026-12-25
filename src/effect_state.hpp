@@ -23,7 +23,6 @@ namespace vkBasalt
         const std::string& getName(size_t index) const;
         bool               isEnabled(size_t index) const;
         void               setEnabled(size_t index, bool enabled);
-        void               setAllEnabled(bool enabled);
 
         // false if the image can be presented as it is
         bool shouldApply() const;

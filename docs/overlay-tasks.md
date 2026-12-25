@@ -36,6 +36,7 @@ goes to `main` through a pull request.
 | 5 | `task/05-imgui` | bundle Dear ImGui | builds as a static library |
 | 6 | `task/06-overlay` | renderer, GUI, `overlayKey` option | effects can be switched by mouse and keyboard |
 | 7 | `task/07-docs` | README and example config | |
+| 8 | `task/08-remove-all-buttons` | remove "All on"/"All off", the main switch already covers it | |
 
 ## Needs manual testing
 

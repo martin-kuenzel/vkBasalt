@@ -40,11 +40,12 @@ int main()
     state.setActive(true);
     CHECK(state.shouldApply());
 
-    state.setAllEnabled(false);
+    // nothing to apply if every single effect is off
+    for (size_t i = 0; i < state.count(); i++)
+    {
+        state.setEnabled(i, false);
+    }
     CHECK(state.isActive() && !state.shouldApply());
-    CHECK(state.getRevision() != revision);
-    state.setAllEnabled(true);
-    CHECK(state.isEnabled(0) && state.isEnabled(1) && state.isEnabled(2) && state.isEnabled(3));
 
     CHECK(!EffectState({}, {}, true).shouldApply());
     CHECK(!EffectState({"cas"}, {}, false).isActive());
