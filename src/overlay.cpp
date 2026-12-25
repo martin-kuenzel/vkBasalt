@@ -110,14 +110,6 @@ namespace vkBasalt
                 effectState.setEnabled(i, enabled);
             ImGui::PopID();
         }
-
-        ImGui::Separator();
-
-        if (ImGui::Button("All on"))
-            effectState.setAllEnabled(true);
-        ImGui::SameLine();
-        if (ImGui::Button("All off"))
-            effectState.setAllEnabled(false);
         ImGui::EndDisabled();
 
         ImGui::End();

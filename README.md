@@ -115,7 +115,6 @@ The [END key](https://en.wikipedia.org/wiki/End_key) opens and closes an overlay
 
 - `Effects active` turns everything on or off, like the HOME key. The selection of the single effects is kept.
 - Every effect has its own checkbox.
-- `All on` and `All off` change all checkboxes at once.
 
 The overlay can be used with the mouse, or with the arrow keys and space or enter if the game captures the mouse.
 

@@ -47,14 +47,6 @@ namespace vkBasalt
         }
     }
 
-    void EffectState::setAllEnabled(bool enabled)
-    {
-        for (size_t i = 0; i < count(); i++)
-        {
-            setEnabled(i, enabled);
-        }
-    }
-
     bool EffectState::shouldApply() const
     {
         return active && std::find(enabled.begin(), enabled.end(), true) != enabled.end();
