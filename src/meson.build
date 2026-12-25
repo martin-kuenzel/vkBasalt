@@ -45,6 +45,7 @@ vkBasalt_src = [
 
 x11_dep = dependency('x11')
 xcb_dep = dependency('xcb')
+threads_dep = dependency('threads')
 
 conf_paths = configuration_data()
 conf_paths.set_quoted('SYSCONFDIR', join_paths(get_option('prefix'), get_option('sysconfdir')))
@@ -55,15 +56,15 @@ configure_file(output: 'config_paths.hpp',
 
 # X11/X.h library contains many definitions (e.g. None)
 # which conflicts with the rest codebase with with Meson --unity=on option
-keyboard_input_x11_lib = static_library('keyboard_input_x11', 'keyboard_input_x11.cpp', 'overlay_input_x11.cpp',
-    dependencies : [x11_dep, xcb_dep],
+keyboard_input_x11_lib = static_library('keyboard_input_x11', 'keyboard_input_x11.cpp', 'overlay_input_x11.cpp', 'input_grab.cpp',
+    dependencies : [x11_dep, xcb_dep, threads_dep],
     gnu_symbol_visibility: 'hidden')
 
 shared_library(meson.project_name().to_lower(), 
     vkBasalt_src, shader_include,
     link_with: [keyboard_input_x11_lib],
     include_directories : vkBasalt_include_path,
-    dependencies : [x11_dep, xcb_dep, reshade_dep, imgui_dep],
+    dependencies : [x11_dep, xcb_dep, threads_dep, reshade_dep, imgui_dep],
     gnu_symbol_visibility: 'hidden',
     install : true,
     install_dir : lib_dir)

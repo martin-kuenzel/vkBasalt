@@ -75,6 +75,7 @@ namespace vkBasalt
                                                    "enableOnLaunch",
                                                    "toggleKey",
                                                    "overlayKey",
+                                                   "overlayBlockInput",
                                                    "depthCapture",
                                                    "lutFile",
                                                    "reshadeTexturePath",
