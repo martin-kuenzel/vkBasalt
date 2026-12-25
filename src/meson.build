@@ -7,6 +7,7 @@ vkBasalt_src = [
     'buffer.cpp',
     'command_buffer.cpp',
     'config.cpp',
+    'config_file.cpp',
     'descriptor_set.cpp',
     'effect_cas.cpp',
     'effect.cpp',
