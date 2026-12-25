@@ -41,8 +41,8 @@ namespace vkBasalt
             else
             {
                 display = std::unique_ptr<Display, std::function<void(Display*)>>(XOpenDisplay(disVar), [](Display* d) { XCloseDisplay(d); });
-                usesX11 = 1;
-                Logger::debug("X11 support");
+                usesX11 = display ? 1 : 0;
+                Logger::debug(usesX11 ? "X11 support" : "can't connect to the X server");
             }
         }
 

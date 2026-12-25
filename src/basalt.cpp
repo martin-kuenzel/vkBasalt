@@ -11,6 +11,7 @@
 
 #include "util.hpp"
 #include "keyboard_input.hpp"
+#include "overlay_input_x11.hpp"
 
 #include "logical_device.hpp"
 #include "logical_swapchain.hpp"
@@ -60,6 +61,7 @@ namespace vkBasalt
     std::unordered_map<void*, uint32_t>                                   instanceVersionMap;
     std::unordered_map<void*, std::shared_ptr<LogicalDevice>>             deviceMap;
     std::unordered_map<VkSwapchainKHR, std::shared_ptr<LogicalSwapchain>> swapchainMap;
+    std::unordered_map<VkSurfaceKHR, uint32_t>                            surfaceWindowMap; // X11 windows
 
     // which effects are turned on, needs the globalLock
     EffectState& getEffectState()
@@ -204,6 +206,55 @@ namespace vkBasalt
         instanceDispatchMap.erase(GetKey(instance));
         instanceMap.erase(GetKey(instance));
         instanceVersionMap.erase(GetKey(instance));
+    }
+
+    // The surface functions belong to extensions that may not be enabled, so they aren't part of the dispatch table
+    template<typename FunctionType>
+    FunctionType getNextInstanceFunction(VkInstance instance, const char* name)
+    {
+        return (FunctionType) instanceDispatchMap[GetKey(instance)].GetInstanceProcAddr(instance, name);
+    }
+
+    // The create infos are opaque here, because the X11 headers conflict with the rest of the code
+    using PFN_createX11Surface = VkResult(VKAPI_PTR*)(VkInstance, const void*, const VkAllocationCallbacks*, VkSurfaceKHR*);
+
+    VkResult VKAPI_CALL vkBasalt_CreateXlibSurfaceKHR(VkInstance                   instance,
+                                                      const void*                  pCreateInfo,
+                                                      const VkAllocationCallbacks* pAllocator,
+                                                      VkSurfaceKHR*                pSurface)
+    {
+        scoped_lock l(globalLock);
+        Logger::trace("vkCreateXlibSurfaceKHR");
+
+        VkResult result =
+            getNextInstanceFunction<PFN_createX11Surface>(instance, "vkCreateXlibSurfaceKHR")(instance, pCreateInfo, pAllocator, pSurface);
+        if (result == VK_SUCCESS)
+            surfaceWindowMap[*pSurface] = getXlibSurfaceWindow(pCreateInfo);
+        return result;
+    }
+
+    VkResult VKAPI_CALL vkBasalt_CreateXcbSurfaceKHR(VkInstance                   instance,
+                                                     const void*                  pCreateInfo,
+                                                     const VkAllocationCallbacks* pAllocator,
+                                                     VkSurfaceKHR*                pSurface)
+    {
+        scoped_lock l(globalLock);
+        Logger::trace("vkCreateXcbSurfaceKHR");
+
+        VkResult result =
+            getNextInstanceFunction<PFN_createX11Surface>(instance, "vkCreateXcbSurfaceKHR")(instance, pCreateInfo, pAllocator, pSurface);
+        if (result == VK_SUCCESS)
+            surfaceWindowMap[*pSurface] = getXcbSurfaceWindow(pCreateInfo);
+        return result;
+    }
+
+    void VKAPI_CALL vkBasalt_DestroySurfaceKHR(VkInstance instance, VkSurfaceKHR surface, const VkAllocationCallbacks* pAllocator)
+    {
+        scoped_lock l(globalLock);
+        Logger::trace("vkDestroySurfaceKHR");
+
+        surfaceWindowMap.erase(surface);
+        getNextInstanceFunction<PFN_vkDestroySurfaceKHR>(instance, "vkDestroySurfaceKHR")(instance, surface, pAllocator);
     }
 
     VkResult VKAPI_CALL vkBasalt_CreateDevice(VkPhysicalDevice             physicalDevice,
@@ -961,7 +1012,16 @@ extern "C"
 
         {
             vkBasalt::scoped_lock l(vkBasalt::globalLock);
-            return vkBasalt::instanceDispatchMap[vkBasalt::GetKey(instance)].GetInstanceProcAddr(instance, pName);
+            PFN_vkVoidFunction next = vkBasalt::instanceDispatchMap[vkBasalt::GetKey(instance)].GetInstanceProcAddr(instance, pName);
+
+            // only expose the functions of the surface extensions if they are available
+            if (next)
+            {
+                GETPROCADDR(CreateXlibSurfaceKHR);
+                GETPROCADDR(CreateXcbSurfaceKHR);
+                GETPROCADDR(DestroySurfaceKHR);
+            }
+            return next;
         }
     }
 
