@@ -17,6 +17,11 @@ namespace vkBasalt
         void virtual applyEffect(uint32_t imageIndex, VkCommandBuffer commandBuffer) = 0;
         void virtual updateEffect(){};
         void virtual useDepthImage(VkImageView depthImageView){};
+        // Applies changed options, the effect must not be in use. Returns false if it has to be created again instead.
+        bool virtual reloadOptions()
+        {
+            return false;
+        }
         virtual ~Effect(){};
 
     private:

@@ -11,6 +11,7 @@
 #include "shader.hpp"
 #include "sampler.hpp"
 
+#include "effect_settings.hpp"
 #include "shader_sources.hpp"
 
 namespace vkBasalt
@@ -22,9 +23,9 @@ namespace vkBasalt
                            std::vector<VkImage> outputImages,
                            Config*              pConfig)
     {
-        float fxaaQualitySubpix           = pConfig->getOption<float>("fxaaQualitySubpix", 0.75f);
-        float fxaaQualityEdgeThreshold    = pConfig->getOption<float>("fxaaQualityEdgeThreshold", 0.125f);
-        float fxaaQualityEdgeThresholdMin = pConfig->getOption<float>("fxaaQualityEdgeThresholdMin", 0.0312f);
+        float fxaaQualitySubpix           = pConfig->getOption<float>("fxaaQualitySubpix", defaults::fxaaQualitySubpix);
+        float fxaaQualityEdgeThreshold    = pConfig->getOption<float>("fxaaQualityEdgeThreshold", defaults::fxaaQualityEdgeThreshold);
+        float fxaaQualityEdgeThresholdMin = pConfig->getOption<float>("fxaaQualityEdgeThresholdMin", defaults::fxaaQualityEdgeThresholdMin);
 
         vertexCode   = full_screen_triangle_vert;
         fragmentCode = fxaa_frag;

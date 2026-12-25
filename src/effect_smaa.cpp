@@ -15,6 +15,7 @@
 
 #include "AreaTex.h"
 #include "SearchTex.h"
+#include "effect_settings.hpp"
 #include "shader_sources.hpp"
 
 namespace vkBasalt
@@ -113,10 +114,10 @@ namespace vkBasalt
         };
 
         SmaaOptions smaaOptions;
-        smaaOptions.threshold          = pConfig->getOption<float>("smaaThreshold", 0.05f);
-        smaaOptions.maxSearchSteps     = pConfig->getOption<int32_t>("smaaMaxSearchSteps", 32);
-        smaaOptions.maxSearchStepsDiag = pConfig->getOption<int32_t>("smaaMaxSearchStepsDiag", 16);
-        smaaOptions.cornerRounding     = pConfig->getOption<int32_t>("smaaCornerRounding", 25);
+        smaaOptions.threshold          = pConfig->getOption<float>("smaaThreshold", defaults::smaaThreshold);
+        smaaOptions.maxSearchSteps     = pConfig->getOption<int32_t>("smaaMaxSearchSteps", defaults::smaaMaxSearchSteps);
+        smaaOptions.maxSearchStepsDiag = pConfig->getOption<int32_t>("smaaMaxSearchStepsDiag", defaults::smaaMaxSearchStepsDiag);
+        smaaOptions.cornerRounding     = pConfig->getOption<int32_t>("smaaCornerRounding", defaults::smaaCornerRounding);
 
         createShaderModule(pLogicalDevice, smaa_edge_vert, &edgeVertexModule);
 

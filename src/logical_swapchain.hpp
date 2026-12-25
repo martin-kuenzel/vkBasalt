@@ -8,6 +8,7 @@
 #include <memory>
 
 #include "effect.hpp"
+#include "effect_settings.hpp"
 #include "overlay.hpp"
 
 #include "vulkan_include.hpp"
@@ -35,6 +36,10 @@ namespace vkBasalt
         std::shared_ptr<Effect>              defaultTransfer;
         VkDeviceMemory                       fakeImageMemory;
         std::unique_ptr<Overlay>             pOverlay; // created when it is opened for the first time
+
+        std::vector<std::vector<EffectSetting>> effectSettings;  // of every configured effect
+        std::vector<std::vector<double>>        appliedSettings; // the values that the effects currently use
+        SettingsThrottle                        settingsThrottle;
 
         void destroy();
     };

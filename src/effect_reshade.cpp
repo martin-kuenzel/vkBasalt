@@ -448,14 +448,6 @@ namespace vkBasalt
 
             Logger::debug(std::to_string(scissor.extent.width) + " x " + std::to_string(scissor.extent.height));
 
-            VkViewport viewport;
-            viewport.x        = 0.0f;
-            viewport.y        = 0.0f;
-            viewport.width    = static_cast<float>(scissor.extent.width);
-            viewport.height   = static_cast<float>(scissor.extent.height);
-            viewport.minDepth = 0.0f;
-            viewport.maxDepth = 1.0f;
-
             uint32_t depthAttachmentCount = 0;
 
             if (scissor.extent.width == imageExtent.width && scissor.extent.height == imageExtent.height)
@@ -525,6 +517,8 @@ namespace vkBasalt
             ASSERT_VULKAN(result);
             renderPasses.push_back(renderPass);
 
+            static const VkClearValue clearValues[9] = {}; // still needed at apply time
+
             VkRenderPassBeginInfo renderPassBeginInfo;
             renderPassBeginInfo.sType           = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
             renderPassBeginInfo.pNext           = nullptr;
@@ -532,7 +526,6 @@ namespace vkBasalt
             renderPassBeginInfo.framebuffer     = VK_NULL_HANDLE; // changed at apply time
             renderPassBeginInfo.renderArea      = scissor;
             renderPassBeginInfo.clearValueCount = attachmentDescriptions.size();
-            VkClearValue clearValues[9]         = {};
             renderPassBeginInfo.pClearValues    = clearValues;
 
             renderPassBeginInfos.push_back(renderPassBeginInfo);
@@ -557,7 +550,30 @@ namespace vkBasalt
                 switchSamplers.push_back(false);
             }
 
-            // pipeline
+            blendStates.push_back(attachmentBlendStates);
+        }
+
+        graphicsPipelines = createPipelines();
+        Logger::debug("finished creating Reshade effect");
+    }
+
+    std::vector<VkPipeline> ReshadeEffect::createPipelines()
+    {
+        std::vector<VkPipeline> pipelines;
+
+        for (size_t i = 0; i < module.techniques[0].passes.size(); i++)
+        {
+            auto& pass = module.techniques[0].passes[i];
+
+            VkRect2D scissor = renderPassBeginInfos[i].renderArea;
+
+            VkViewport viewport;
+            viewport.x        = 0.0f;
+            viewport.y        = 0.0f;
+            viewport.width    = static_cast<float>(scissor.extent.width);
+            viewport.height   = static_cast<float>(scissor.extent.height);
+            viewport.minDepth = 0.0f;
+            viewport.maxDepth = 1.0f;
 
             // Configure effect
             std::vector<VkSpecializationMapEntry> specMapEntrys;
@@ -575,25 +591,25 @@ namespace vkBasalt
                         switch (opt.type.base)
                         {
                             case reshadefx::type::t_bool:
-                                convertedValue = (int32_t) pConfig->getOption<bool>(opt.name);
+                                convertedValue = (int32_t) pConfig->getOption<bool>(opt.name, opt.initializer_value.as_uint[0]);
                                 specData.resize(offset + sizeof(VkBool32));
                                 std::memcpy(specData.data() + offset, &convertedValue, sizeof(VkBool32));
                                 specMapEntrys.push_back({specId, offset, sizeof(VkBool32)});
                                 break;
                             case reshadefx::type::t_int:
-                                convertedValue = pConfig->getOption<int32_t>(opt.name);
+                                convertedValue = pConfig->getOption<int32_t>(opt.name, opt.initializer_value.as_int[0]);
                                 specData.resize(offset + sizeof(int32_t));
                                 std::memcpy(specData.data() + offset, &convertedValue, sizeof(int32_t));
                                 specMapEntrys.push_back({specId, offset, sizeof(int32_t)});
                                 break;
                             case reshadefx::type::t_uint:
-                                convertedValue = (uint32_t) pConfig->getOption<int32_t>(opt.name);
+                                convertedValue = (uint32_t) pConfig->getOption<int32_t>(opt.name, opt.initializer_value.as_int[0]);
                                 specData.resize(offset + sizeof(uint32_t));
                                 std::memcpy(specData.data() + offset, &convertedValue, sizeof(uint32_t));
                                 specMapEntrys.push_back({specId, offset, sizeof(uint32_t)});
                                 break;
                             case reshadefx::type::t_float:
-                                convertedValue = pConfig->getOption<float>(opt.name);
+                                convertedValue = pConfig->getOption<float>(opt.name, opt.initializer_value.as_float[0]);
                                 specData.resize(offset + sizeof(float));
                                 std::memcpy(specData.data() + offset, &convertedValue, sizeof(float));
                                 specMapEntrys.push_back({specId, offset, sizeof(float)});
@@ -705,8 +721,8 @@ namespace vkBasalt
             colorBlendCreateInfo.flags             = 0;
             colorBlendCreateInfo.logicOpEnable     = VK_FALSE;
             colorBlendCreateInfo.logicOp           = VK_LOGIC_OP_NO_OP;
-            colorBlendCreateInfo.attachmentCount   = attachmentBlendStates.size();
-            colorBlendCreateInfo.pAttachments      = attachmentBlendStates.data();
+            colorBlendCreateInfo.attachmentCount   = blendStates[i].size();
+            colorBlendCreateInfo.pAttachments      = blendStates[i].data();
             colorBlendCreateInfo.blendConstants[0] = 0.0f;
             colorBlendCreateInfo.blendConstants[1] = 0.0f;
             colorBlendCreateInfo.blendConstants[2] = 0.0f;
@@ -755,21 +771,43 @@ namespace vkBasalt
             pipelineCreateInfo.pColorBlendState    = &colorBlendCreateInfo;
             pipelineCreateInfo.pDynamicState       = &dynamicStateCreateInfo;
             pipelineCreateInfo.layout              = pipelineLayout;
-            pipelineCreateInfo.renderPass          = renderPass;
+            pipelineCreateInfo.renderPass          = renderPasses[i];
             pipelineCreateInfo.subpass             = 0;
             pipelineCreateInfo.basePipelineHandle  = VK_NULL_HANDLE;
             pipelineCreateInfo.basePipelineIndex   = -1;
 
-            VkPipeline pipeline;
-            result = pLogicalDevice->vkd.CreateGraphicsPipelines(pLogicalDevice->device, VK_NULL_HANDLE, 1, &pipelineCreateInfo, nullptr, &pipeline);
+            VkPipeline pipeline = VK_NULL_HANDLE;
+            VkResult   result =
+                pLogicalDevice->vkd.CreateGraphicsPipelines(pLogicalDevice->device, VK_NULL_HANDLE, 1, &pipelineCreateInfo, nullptr, &pipeline);
             ASSERT_VULKAN(result);
 
-            graphicsPipelines.push_back(pipeline);
+            pipelines.push_back(pipeline);
 
             Logger::debug("vertex   entry: " + pass.vs_entry_point);
             Logger::debug("fragment entry: " + pass.ps_entry_point);
         }
-        Logger::debug("finished creating Reshade effect");
+        return pipelines;
+    }
+
+    bool ReshadeEffect::reloadOptions()
+    {
+        // The options are only used in the pipelines. Without compiling the shader again it doesn't matter if the file changed in the meantime.
+        std::vector<VkPipeline> pipelines = createPipelines();
+        if (std::find(pipelines.begin(), pipelines.end(), VkPipeline(VK_NULL_HANDLE)) != pipelines.end())
+            Logger::err("failed to apply the changed options of " + effectName);
+        else
+            std::swap(pipelines, graphicsPipelines);
+
+        for (auto& pipeline : pipelines)
+        {
+            pLogicalDevice->vkd.DestroyPipeline(pLogicalDevice->device, pipeline, nullptr);
+        }
+        return true;
+    }
+
+    std::vector<EffectSetting> ReshadeEffect::getSettings() const
+    {
+        return getReshadeSettings(module.spec_constants, pConfig->getOption<std::vector<std::string>>("effects"));
     }
 
     void ReshadeEffect::updateEffect()

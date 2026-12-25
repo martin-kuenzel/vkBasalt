@@ -12,6 +12,7 @@
 
 #include "effect.hpp"
 #include "config.hpp"
+#include "effect_settings.hpp"
 #include "reshade_uniforms.hpp"
 
 #include "logical_device.hpp"
@@ -35,7 +36,10 @@ namespace vkBasalt
         void virtual applyEffect(uint32_t imageIndex, VkCommandBuffer commandBuffer) override;
         void virtual updateEffect() override;
         void virtual useDepthImage(VkImageView depthImageView) override;
+        bool virtual reloadOptions() override;
         virtual ~ReshadeEffect();
+
+        std::vector<EffectSetting> getSettings() const;
 
     private:
         LogicalDevice*           pLogicalDevice;
@@ -80,6 +84,8 @@ namespace vkBasalt
         reshadefx::module                     module;
         std::vector<VkDeviceMemory>           textureMemory;
 
+        std::vector<std::vector<VkPipelineColorBlendAttachmentState>> blendStates; // for every pass
+
         VkFormat    inputOutputFormatUNORM;
         VkFormat    inputOutputFormatSRGB;
         VkFormat    stencilFormat;
@@ -97,6 +103,8 @@ namespace vkBasalt
         VkDescriptorSet          bufferDescriptorSet;
 
         std::vector<std::shared_ptr<ReshadeUniform>> uniforms;
+
+        std::vector<VkPipeline> createPipelines();
 
         void          createReshadeModule();
         VkFormat      convertReshadeFormat(reshadefx::texture_format texFormat);
