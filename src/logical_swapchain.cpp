@@ -6,6 +6,7 @@ namespace vkBasalt
     {
         if (imageCount > 0)
         {
+            pOverlay.reset();
             effects.clear();
             bypasses.clear();
             defaultTransfer.reset();

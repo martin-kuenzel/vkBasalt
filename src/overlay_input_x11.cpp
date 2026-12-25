@@ -50,7 +50,8 @@ namespace vkBasalt
                 if (window == ancestor)
                     return true;
                 auto tree = XCB_REPLY(xcb_query_tree, connection, window);
-                if (!tree || window == tree->root)
+                // the root window is an ancestor of everything, so it says nothing about the focus
+                if (!tree || tree->parent == tree->root)
                     return false;
                 window = tree->parent;
             }

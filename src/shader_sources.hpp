@@ -29,6 +29,14 @@ namespace vkBasalt
 #include "lut.frag.h"
     };
 
+    const std::vector<uint32_t> overlay_frag = {
+#include "overlay.frag.h"
+    };
+
+    const std::vector<uint32_t> overlay_vert = {
+#include "overlay.vert.h"
+    };
+
     const std::vector<uint32_t> smaa_blend_frag = {
 #include "smaa_blend.frag.h"
     };
