@@ -38,6 +38,7 @@
 #include "effect_lut.hpp"
 #include "effect_reshade.hpp"
 #include "effect_transfer.hpp"
+#include "effect_state.hpp"
 
 #define VKBASALT_NAME "VK_LAYER_VKBASALT_post_processing"
 
@@ -59,6 +60,15 @@ namespace vkBasalt
     std::unordered_map<void*, uint32_t>                                   instanceVersionMap;
     std::unordered_map<void*, std::shared_ptr<LogicalDevice>>             deviceMap;
     std::unordered_map<VkSwapchainKHR, std::shared_ptr<LogicalSwapchain>> swapchainMap;
+
+    // which effects are turned on, needs the globalLock
+    EffectState& getEffectState()
+    {
+        static EffectState effectState(pConfig->getOption<std::vector<std::string>>("effects", {"cas"}),
+                                       pConfig->getOption<std::vector<std::string>>("disabledEffects"),
+                                       pConfig->getOption<bool>("enableOnLaunch", true));
+        return effectState;
+    }
 
     std::mutex globalLock;
 #ifdef _GCC_
@@ -546,15 +556,16 @@ namespace vkBasalt
 
         static uint32_t keySymbol = convertToKeySym(pConfig->getOption<std::string>("toggleKey", "Home"));
 
-        static bool pressed       = false;
-        static bool presentEffect = pConfig->getOption<bool>("enableOnLaunch", true);
+        static bool pressed = false;
+
+        EffectState& effectState = getEffectState();
 
         if (isKeyPressed(keySymbol))
         {
             if (!pressed)
             {
-                presentEffect = !presentEffect;
-                pressed       = true;
+                effectState.setActive(!effectState.isActive());
+                pressed = true;
             }
         }
         else
@@ -588,7 +599,7 @@ namespace vkBasalt
             submitInfo.pWaitDstStageMask  = i == 0 ? waitStages.data() : nullptr;
             submitInfo.commandBufferCount = 1;
             submitInfo.pCommandBuffers =
-                presentEffect ? &(pLogicalSwapchain->commandBuffersEffect[index]) : &(pLogicalSwapchain->commandBuffersNoEffect[index]);
+                effectState.shouldApply() ? &(pLogicalSwapchain->commandBuffersEffect[index]) : &(pLogicalSwapchain->commandBuffersNoEffect[index]);
             submitInfo.signalSemaphoreCount = 1;
             submitInfo.pSignalSemaphores    = &(pLogicalSwapchain->semaphores[index]);
 
