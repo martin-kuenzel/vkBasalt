@@ -17,17 +17,23 @@
     FORVKFUNC(BindImageMemory) \
     FORVKFUNC(CmdBeginRenderPass) \
     FORVKFUNC(CmdBindDescriptorSets) \
+    FORVKFUNC(CmdBindIndexBuffer) \
     FORVKFUNC(CmdBindPipeline) \
+    FORVKFUNC(CmdBindVertexBuffers) \
     FORVKFUNC(CmdBlitImage) \
     FORVKFUNC(CmdCopyBufferToImage) \
     FORVKFUNC(CmdCopyImage) \
     FORVKFUNC(CmdDraw) \
+    FORVKFUNC(CmdDrawIndexed) \
     FORVKFUNC(CmdEndRenderPass) \
     FORVKFUNC(CmdPipelineBarrier) \
+    FORVKFUNC(CmdPushConstants) \
+    FORVKFUNC(CmdSetScissor) \
     FORVKFUNC(CreateBuffer) \
     FORVKFUNC(CreateCommandPool) \
     FORVKFUNC(CreateDescriptorPool) \
     FORVKFUNC(CreateDescriptorSetLayout) \
+    FORVKFUNC(CreateFence) \
     FORVKFUNC(CreateFramebuffer) \
     FORVKFUNC(CreateGraphicsPipelines) \
     FORVKFUNC(CreateImage) \
@@ -43,6 +49,7 @@
     FORVKFUNC(DestroyDescriptorPool) \
     FORVKFUNC(DestroyDescriptorSetLayout) \
     FORVKFUNC(DestroyDevice) \
+    FORVKFUNC(DestroyFence) \
     FORVKFUNC(DestroyFramebuffer) \
     FORVKFUNC(DestroyImage) \
     FORVKFUNC(DestroyImageView) \
@@ -66,5 +73,7 @@
     FORVKFUNC(QueuePresentKHR) \
     FORVKFUNC(QueueSubmit) \
     FORVKFUNC(QueueWaitIdle) \
+    FORVKFUNC(ResetFences) \
     FORVKFUNC(UnmapMemory) \
-    FORVKFUNC(UpdateDescriptorSets)
+    FORVKFUNC(UpdateDescriptorSets) \
+    FORVKFUNC(WaitForFences)

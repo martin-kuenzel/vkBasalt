@@ -30,6 +30,8 @@ vkBasalt_src = [
     'logical_swapchain.cpp',
     'lut_cube.cpp',
     'memory.cpp',
+    'overlay.cpp',
+    'overlay_renderer.cpp',
     'renderpass.cpp',
     'reshade_uniforms.cpp',
     'sampler.cpp',

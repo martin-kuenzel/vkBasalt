@@ -40,6 +40,7 @@
 #include "effect_reshade.hpp"
 #include "effect_transfer.hpp"
 #include "effect_state.hpp"
+#include "overlay.hpp"
 
 #define VKBASALT_NAME "VK_LAYER_VKBASALT_post_processing"
 
@@ -371,7 +372,7 @@ namespace vkBasalt
                 VkCommandPoolCreateInfo commandPoolCreateInfo;
                 commandPoolCreateInfo.sType            = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
                 commandPoolCreateInfo.pNext            = nullptr;
-                commandPoolCreateInfo.flags            = 0;
+                commandPoolCreateInfo.flags            = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT; // for the overlay
                 commandPoolCreateInfo.queueFamilyIndex = queueInfo.queueFamilyIndex;
 
                 Logger::debug("Found graphics capable queue");
@@ -450,7 +451,8 @@ namespace vkBasalt
             modifiedCreateInfo.pNext = &imageFormatListCreateInfo;
         }
 
-        modifiedCreateInfo.imageUsage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        // copies write to the swapchain images and the overlay is drawn on them
+        modifiedCreateInfo.imageUsage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
 
         Logger::debug("format " + std::to_string(modifiedCreateInfo.imageFormat));
         std::shared_ptr<LogicalSwapchain> pLogicalSwapchain(new LogicalSwapchain());
@@ -646,23 +648,20 @@ namespace vkBasalt
     {
         scoped_lock l(globalLock);
 
-        static uint32_t keySymbol = convertToKeySym(pConfig->getOption<std::string>("toggleKey", "Home"));
-
-        static bool pressed = false;
+        static KeyPress toggleKey(pConfig->getOption<std::string>("toggleKey", "Home"));
+        static KeyPress overlayKey(pConfig->getOption<std::string>("overlayKey", "End"));
+        static bool     showOverlay = false;
 
         EffectState& effectState = getEffectState();
 
-        if (isKeyPressed(keySymbol))
+        if (toggleKey.isNewPress())
+            effectState.setActive(!effectState.isActive());
+
+        bool overlayOpened = false;
+        if (overlayKey.isNewPress())
         {
-            if (!pressed)
-            {
-                effectState.setActive(!effectState.isActive());
-                pressed = true;
-            }
-        }
-        else
-        {
-            pressed = false;
+            showOverlay   = !showOverlay;
+            overlayOpened = showOverlay;
         }
 
         LogicalDevice* pLogicalDevice = deviceMap[GetKey(queue)].get();
@@ -685,7 +684,32 @@ namespace vkBasalt
                 effect->updateEffect();
             }
 
+            // Before the effects, so that changes are visible immediately
+            VkCommandBuffer overlayCommandBuffer = VK_NULL_HANDLE;
+            VkFence         overlayFence         = VK_NULL_HANDLE;
+            if (showOverlay)
+            {
+                if (!pLogicalSwapchain->pOverlay)
+                {
+                    auto window = surfaceWindowMap.find(pLogicalSwapchain->swapchainCreateInfo.surface);
+
+                    pLogicalSwapchain->pOverlay = std::make_unique<Overlay>(pLogicalDevice,
+                                                                            pLogicalSwapchain->format,
+                                                                            pLogicalSwapchain->imageExtent,
+                                                                            pLogicalSwapchain->images,
+                                                                            window != surfaceWindowMap.end() ? window->second : 0);
+                }
+                if (overlayOpened)
+                    pLogicalSwapchain->pOverlay->show();
+                overlayCommandBuffer = pLogicalSwapchain->pOverlay->draw(index, effectState, overlayFence);
+            }
+
             updateEffectChain(pLogicalDevice, pLogicalSwapchain);
+
+            VkCommandBuffer commandBuffers[] = {
+                effectState.shouldApply() ? pLogicalSwapchain->commandBuffersEffect[index] : pLogicalSwapchain->commandBuffersNoEffect[index],
+                overlayCommandBuffer,
+            };
 
             VkSubmitInfo submitInfo;
             submitInfo.sType              = VK_STRUCTURE_TYPE_SUBMIT_INFO;
@@ -693,15 +717,14 @@ namespace vkBasalt
             submitInfo.waitSemaphoreCount = i == 0 ? pPresentInfo->waitSemaphoreCount : 0;
             submitInfo.pWaitSemaphores    = i == 0 ? pPresentInfo->pWaitSemaphores : nullptr;
             submitInfo.pWaitDstStageMask  = i == 0 ? waitStages.data() : nullptr;
-            submitInfo.commandBufferCount = 1;
-            submitInfo.pCommandBuffers =
-                effectState.shouldApply() ? &(pLogicalSwapchain->commandBuffersEffect[index]) : &(pLogicalSwapchain->commandBuffersNoEffect[index]);
+            submitInfo.commandBufferCount   = overlayCommandBuffer ? 2 : 1;
+            submitInfo.pCommandBuffers      = commandBuffers;
             submitInfo.signalSemaphoreCount = 1;
             submitInfo.pSignalSemaphores    = &(pLogicalSwapchain->semaphores[index]);
 
             presentSemaphores.push_back(pLogicalSwapchain->semaphores[index]);
 
-            VkResult vr = pLogicalDevice->vkd.QueueSubmit(pLogicalDevice->queue, 1, &submitInfo, VK_NULL_HANDLE);
+            VkResult vr = pLogicalDevice->vkd.QueueSubmit(pLogicalDevice->queue, 1, &submitInfo, overlayFence);
 
             if (vr != VK_SUCCESS)
             {

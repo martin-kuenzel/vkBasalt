@@ -8,6 +8,7 @@
 #include <memory>
 
 #include "effect.hpp"
+#include "overlay.hpp"
 
 #include "vulkan_include.hpp"
 
@@ -33,6 +34,7 @@ namespace vkBasalt
         uint64_t                             effectRevision; // the EffectState revision that commandBuffersEffect was written for
         std::shared_ptr<Effect>              defaultTransfer;
         VkDeviceMemory                       fakeImageMemory;
+        std::unique_ptr<Overlay>             pOverlay; // created when it is opened for the first time
 
         void destroy();
     };
