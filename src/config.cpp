@@ -1,8 +1,11 @@
 #include "config.hpp"
 #include "config_paths.hpp"
 
-#include <sstream>
+#include <array>
+#include <iomanip>
+#include <limits>
 #include <locale>
+#include <sstream>
 
 namespace vkBasalt
 {
@@ -48,7 +51,81 @@ namespace vkBasalt
 
     Config::Config(const Config& other)
     {
-        this->options = other.options;
+        std::lock_guard<std::mutex> lock(other.mutex);
+        this->options        = other.options;
+        this->changedOptions = other.changedOptions;
+        this->revision       = other.revision;
+    }
+
+    void Config::setOption(const std::string& option, const std::string& value)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+
+        auto original = options.find(option);
+        if (original != options.end() && original->second == value)
+        {
+            if (changedOptions.erase(option))
+                revision++;
+            return;
+        }
+
+        auto [changed, inserted] = changedOptions.try_emplace(option, value);
+        if (inserted || changed->second != value)
+        {
+            changed->second = value;
+            revision++;
+        }
+    }
+
+    void Config::resetOption(const std::string& option)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (changedOptions.erase(option))
+            revision++;
+    }
+
+    std::map<std::string, std::string> Config::getChangedOptions() const
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        return changedOptions;
+    }
+
+    uint64_t Config::getRevision() const
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        return revision;
+    }
+
+    std::string Config::convertToOption(float value)
+    {
+        // the shortest representation that is still exact
+        for (int precision = std::numeric_limits<float>::digits10;; precision++)
+        {
+            std::stringstream ss;
+            ss.imbue(std::locale("C"));
+            ss << std::setprecision(precision) << value;
+            std::string result = ss.str();
+
+            float parsed = 0.0f;
+            ss >> parsed;
+            if (parsed == value || precision >= std::numeric_limits<float>::max_digits10)
+                return result;
+        }
+    }
+
+    std::optional<std::string> Config::findOption(const std::string& option) const
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+
+        auto changed = changedOptions.find(option);
+        if (changed != changedOptions.end())
+            return changed->second;
+
+        auto found = options.find(option);
+        if (found != options.end())
+            return found->second;
+
+        return std::nullopt;
     }
 
     void Config::readConfigFile(std::ifstream& stream)
@@ -108,12 +185,11 @@ namespace vkBasalt
 
     void Config::parseOption(const std::string& option, int32_t& result)
     {
-        auto found = options.find(option);
-        if (found != options.end())
+        if (auto found = findOption(option))
         {
             try
             {
-                result = std::stoi(found->second);
+                result = std::stoi(*found);
             }
             catch (...)
             {
@@ -124,11 +200,10 @@ namespace vkBasalt
 
     void Config::parseOption(const std::string& option, float& result)
     {
-        auto found = options.find(option);
-        if (found != options.end())
+        if (auto found = findOption(option))
         {
             // TODO find a better float parsing way, std::stof has locale issues
-            std::stringstream ss(found->second);
+            std::stringstream ss(*found);
             ss.imbue(std::locale("C"));
             float value;
             ss >> value;
@@ -150,14 +225,13 @@ namespace vkBasalt
 
     void Config::parseOption(const std::string& option, bool& result)
     {
-        auto found = options.find(option);
-        if (found != options.end())
+        if (auto found = findOption(option))
         {
-            if (found->second == "True" || found->second == "true" || found->second == "1")
+            if (*found == "True" || *found == "true" || *found == "1")
             {
                 result = true;
             }
-            else if (found->second == "False" || found->second == "false" || found->second == "0")
+            else if (*found == "False" || *found == "false" || *found == "0")
             {
                 result = false;
             }
@@ -170,20 +244,18 @@ namespace vkBasalt
 
     void Config::parseOption(const std::string& option, std::string& result)
     {
-        auto found = options.find(option);
-        if (found != options.end())
+        if (auto found = findOption(option))
         {
-            result = found->second;
+            result = *found;
         }
     }
 
     void Config::parseOption(const std::string& option, std::vector<std::string>& result)
     {
-        auto found = options.find(option);
-        if (found != options.end())
+        if (auto found = findOption(option))
         {
             result = {};
-            std::stringstream stringStream(found->second);
+            std::stringstream stringStream(*found);
             std::string       newString;
             while (getline(stringStream, newString, ':'))
             {

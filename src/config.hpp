@@ -7,6 +7,10 @@
 #include <vector>
 #include <unordered_map>
 #include <cstdlib>
+#include <cstdint>
+#include <map>
+#include <mutex>
+#include <optional>
 
 #include "vulkan_include.hpp"
 
@@ -26,8 +30,24 @@ namespace vkBasalt
             return result;
         }
 
+        // Replaces the value of the config file, but doesn't write it to the file
+        void setOption(const std::string& option, const std::string& value);
+        // Goes back to the value of the config file or the default if there is none
+        void resetOption(const std::string& option);
+        // The options that have another value than in the config file
+        std::map<std::string, std::string> getChangedOptions() const;
+        // Changes every time the value of an option changes
+        uint64_t getRevision() const;
+
+        static std::string convertToOption(float value);
+
     private:
-        std::unordered_map<std::string, std::string> options;
+        std::unordered_map<std::string, std::string> options; // from the config file
+        std::map<std::string, std::string>           changedOptions;
+        uint64_t                                     revision = 0;
+        mutable std::mutex                           mutex; // vkGetInstanceProcAddr reads without the globalLock
+
+        std::optional<std::string> findOption(const std::string& option) const;
 
         void readConfigLine(std::string line);
         void readConfigFile(std::ifstream& stream);
