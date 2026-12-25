@@ -128,8 +128,16 @@ disabledEffects = smaa:lut
 Good to know:
 - An effect that is turned off is replaced by a copy of the image, which is cheap but not entirely free. If all effects are off, only a single copy is left.
 - The selection is not saved, the next start uses the config file again.
-- The game still receives the input while the overlay is open.
+- The mouse and the keyboard are blocked for the game while the overlay is open, see below.
 - Like the HOME key, this needs X11 or XWayland.
+
+While the overlay is open and the game has the focus, mouse and keyboard events are kept away from the game. The mouse is only blocked while it is over the window of the game. This can be turned off with `overlayBlockInput = False`. It has some limits:
+- Raw input (XInput 2.1 or newer) can't be blocked. Games that use it for the mouse still turn the camera, and raw buttons and keys get through as well.
+- Gamepads are not blocked, and neither are games that read `/dev/input` directly or run on native Wayland.
+- If the game has grabbed the mouse or the keyboard for itself, which is common while it captures the mouse, that device can't be blocked. The overlay shows a hint then. It often helps to open the menu of the game first.
+- Keys and buttons that are already held stay with the game until they are released. The game also sees the key press that opens the overlay, but not the one that closes it, unless the key is held for longer than a second.
+- Shortcuts of the desktop with Alt or Super, e.g. Alt+Tab, still work, because nothing is blocked while one of these keys is held. Other global shortcuts, e.g. the volume keys or Super on its own, don't work until the overlay is closed.
+- If the game stops drawing, it gets the input back after about a second. This doesn't work if the whole process is stopped, e.g. by a debugger.
 
 #### Debug Output
 

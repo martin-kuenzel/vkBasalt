@@ -18,6 +18,13 @@ effects on and off while the game is running, all at once or one by one.
 - **Input is polled through X11**, like the existing toggle key. The mouse position
   is read relative to the window the Vulkan surface was created for. Everything is
   also usable with the keyboard, because many games capture the mouse.
+- **The game's input is blocked with active grabs** of the pointer and the keyboard on
+  the layer's own X connection. This stops core events and XInput2 events of the master
+  devices, but not raw events and events of the slave devices. Grabbing the master
+  devices with XInput2 makes no difference. Grabbing the slave devices also blocks raw
+  events, but detaches them from the cursor. The grabs only start and end while no key
+  is half pressed, so that nothing gets stuck in the game, and a watchdog thread releases
+  them if there are no more frames.
 
 ## Branching model
 
@@ -37,6 +44,7 @@ goes to `main` through a pull request.
 | 6 | `task/06-overlay` | renderer, GUI, `overlayKey` option | effects can be switched by mouse and keyboard |
 | 7 | `task/07-docs` | README and example config | |
 | 8 | `task/08-remove-all-buttons` | remove "All on"/"All off", the main switch already covers it | |
+| 11 | `task/11-block-input` | keep mouse and keyboard away from the game while the overlay is open, `overlayBlockInput` option | game gets no core events, Alt+Tab works, a hanging game gets the input back |
 
 ## Needs manual testing
 
