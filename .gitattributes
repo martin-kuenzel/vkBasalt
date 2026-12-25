@@ -8,3 +8,5 @@ src/reshade/* linguist-vendored
 
 src/shader/smaa.h linguist-vendored
 src/shader/fxaa3_11.h linguist-vendored
+
+src/imgui/* linguist-vendored
