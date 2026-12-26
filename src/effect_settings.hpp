@@ -70,9 +70,9 @@ namespace vkBasalt
     // The settings of the effects that are not ReShade shaders
     std::vector<EffectSetting> getBuiltinSettings(const std::string& effectName);
 
-    // The settings of a ReShade shader. The effectNames are the options that contain the paths of the shaders.
+    // The settings of a ReShade shader. The pathOptions are the options that contain the paths of shaders and other files.
     std::vector<EffectSetting> getReshadeSettings(const std::vector<reshadefx::uniform_info>& specConstants,
-                                                  const std::vector<std::string>&             effectNames);
+                                                  const std::vector<std::string>&             pathOptions);
 
     // Decides when changed settings are applied, since that is too slow to do it for every step of a slider
     class SettingsThrottle

@@ -39,6 +39,7 @@
 #include "effect_lut.hpp"
 #include "effect_reshade.hpp"
 #include "effect_transfer.hpp"
+#include "effect_catalog.hpp"
 #include "effect_settings.hpp"
 #include "effect_state.hpp"
 #include "overlay.hpp"
@@ -64,6 +65,13 @@ namespace vkBasalt
     std::unordered_map<void*, std::shared_ptr<LogicalDevice>>             deviceMap;
     std::unordered_map<VkSwapchainKHR, std::shared_ptr<LogicalSwapchain>> swapchainMap;
     std::unordered_map<VkSurfaceKHR, uint32_t>                            surfaceWindowMap; // X11 windows
+
+    // all available effects, needs the globalLock
+    EffectCatalog& getEffectCatalog()
+    {
+        static EffectCatalog effectCatalog(*pConfig);
+        return effectCatalog;
+    }
 
     // which effects are turned on, needs the globalLock
     EffectState& getEffectState()
@@ -117,7 +125,7 @@ namespace vkBasalt
             if (name == "dls")
                 return std::make_shared<DlsEffect>(pLogicalDevice, unormFormat, imageExtent, firstImages, secondImages, pConfig.get());
             return std::make_shared<ReshadeEffect>(
-                pLogicalDevice, format, imageExtent, firstImages, secondImages, pConfig.get(), name, pConfig->getOption<std::string>(name));
+                pLogicalDevice, format, imageExtent, firstImages, secondImages, pConfig.get(), name, getEffectCatalog().getShaderFile(name));
         }
         catch (const std::exception& e)
         {
@@ -622,7 +630,7 @@ namespace vkBasalt
             std::shared_ptr<Effect>    pEffect = createEffect(pLogicalDevice, pLogicalSwapchain, effectStrings[i], firstImages, secondImages, error);
             std::vector<EffectSetting> settings;
             if (auto pReshadeEffect = std::dynamic_pointer_cast<ReshadeEffect>(pEffect))
-                settings = pReshadeEffect->getSettings();
+                settings = pReshadeEffect->getSettings(getEffectCatalog().getPathOptions());
             else if (pEffect)
                 settings = getBuiltinSettings(effectStrings[i]);
 

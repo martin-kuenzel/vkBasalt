@@ -41,7 +41,8 @@ namespace vkBasalt
         bool virtual reloadOptions() override;
         virtual ~ReshadeEffect();
 
-        std::vector<EffectSetting> getSettings() const;
+        // The uniforms that can be changed, except for those that are named like one of the pathOptions
+        std::vector<EffectSetting> getSettings(const std::vector<std::string>& pathOptions) const;
 
     private:
         LogicalDevice*           pLogicalDevice = nullptr;
