@@ -1,5 +1,6 @@
 #include "lut_cube.hpp"
 
+#include <array>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -111,11 +112,6 @@ static void testOutOfRange()
     CHECK((firstColor("1e30 1e99 1e-99") == Bytes{255, 255, 0, 255}));
     CHECK((firstColor("nan inf -inf") == Bytes{0, 255, 0, 255}));
     CHECK((firstColor("-nan 0.5 0.5") == Bytes{0, 127, 127, 255}));
-
-    // the domain scales the colors
-    CHECK((firstColor("0.5 1 4", "DOMAIN_MAX 2 2 2\n") == Bytes{63, 127, 255, 255}));
-    // an empty domain
-    CHECK((firstColor("0 1 -1", "DOMAIN_MIN 1 1 1\n") == Bytes{0, 255, 0, 255}));
 }
 
 static void testIgnoredLines()
@@ -141,6 +137,95 @@ static void testInvalidFiles()
     CHECK(getError("TITLE \"LUT_3D_SIZE 2\"\n") == "the lut file has no LUT_3D_SIZE");
 }
 
+using Floats = std::array<float, 3>;
+
+// The domain is the range of the input, it doesn't change the colors
+static void testDomain()
+{
+    const std::string size   = "LUT_3D_SIZE 2\n";
+    const std::string domain = "DOMAIN_MIN -0.5 0 0.25\nDOMAIN_MAX 1.5 2 0.75\n";
+
+    LutCube cube = readCube(size + normalColors);
+    CHECK((cube.inputMin == Floats{0, 0, 0}));
+    CHECK((cube.inputScale == Floats{1, 1, 1}));
+
+    // the lines can be everywhere
+    for (const std::string& text : {domain + size + normalColors, size + domain + normalColors, size + normalColors + domain})
+    {
+        cube = readCube(text);
+        CHECK(cube.colorCube == normalCube);
+        CHECK((cube.inputMin == Floats{-0.5f, 0, 0.25f}));
+        CHECK((cube.inputScale == Floats{0.5f, 0.5f, 2}));
+    }
+
+    cube = readCube("LUT_3D_INPUT_RANGE -1 3\n" + size + normalColors);
+    CHECK(cube.colorCube == normalCube);
+    CHECK((cube.inputMin == Floats{-1, -1, -1}));
+    CHECK((cube.inputScale == Floats{0.25f, 0.25f, 0.25f}));
+
+    // an overshoot
+    for (const char* max : {"1.5 1.5 1.5", "2 2 2", "100 100 100"})
+    {
+        cube = readCube("DOMAIN_MAX " + std::string(max) + "\n" + size + "0.5 1.05 2\n");
+        CHECK((Bytes(cube.colorCube.begin(), cube.colorCube.begin() + 4) == Bytes{127, 255, 255, 255}));
+        CHECK(cube.inputScale[0] < 1);
+    }
+    cube = readCube("DOMAIN_MAX 2 2 2\n" + size + "0.5 3 inf\n");
+    CHECK((Bytes(cube.colorCube.begin(), cube.colorCube.begin() + 4) == Bytes{127, 255, 255, 255}));
+    CHECK((cube.inputScale == Floats{0.5f, 0.5f, 0.5f}));
+    CHECK((readCube("DOMAIN_MAX 100 100 100\n" + size + "0.5 1 inf\n").colorCube[0] == 127));
+}
+
+// The colors have the units of the domain
+static void testColorsInDomain()
+{
+    for (const char* domain : {"DOMAIN_MAX 255 255 255\n", "LUT_3D_INPUT_RANGE 0 255\n"})
+    {
+        for (bool domainFirst : {true, false})
+        {
+            std::string colors = "LUT_3D_SIZE 2\n0 51 255\n1 300 -5\n";
+            LutCube     cube   = readCube(domainFirst ? domain + colors : colors + domain);
+            CHECK((Bytes(cube.colorCube.begin(), cube.colorCube.begin() + 12) == Bytes{0, 51, 255, 255, 1, 255, 0, 255, 255, 255, 255, 255}));
+            CHECK((cube.inputMin == Floats{0, 0, 0}));
+            CHECK((cube.inputScale == Floats{1, 1, 1}));
+        }
+    }
+
+    LutCube cube = readCube("DOMAIN_MIN 16 0 -100\nDOMAIN_MAX 116 200 100\nLUT_3D_SIZE 2\n16 0 0\n66 50 -100\n116 200 100\n");
+    CHECK((Bytes(cube.colorCube.begin(), cube.colorCube.begin() + 12) == Bytes{0, 0, 127, 255, 127, 63, 0, 255, 255, 255, 255, 255}));
+    CHECK((cube.inputMin == Floats{0, 0, 0}));
+    CHECK((cube.inputScale == Floats{1, 1, 1}));
+}
+
+static void testInvalidDomain()
+{
+    for (const char* line : {"DOMAIN_MIN 1 1 1",
+                             "DOMAIN_MIN 0 0 2",
+                             "DOMAIN_MAX 1 0 1",
+                             "DOMAIN_MAX 1 -1 1",
+                             "DOMAIN_MAX nan 1 1",
+                             "DOMAIN_MAX 1 1 inf",
+                             "DOMAIN_MIN -inf 0 0",
+                             "DOMAIN_MIN 0 nan 0",
+                             "DOMAIN_MAX 1e-44 1 1",
+                             "LUT_3D_INPUT_RANGE 1 0"})
+        CHECK(getError("LUT_3D_SIZE 2\n" + normalColors + line + "\n")
+              == "the domain of the lut file is invalid, the maximum has to be greater than the minimum");
+
+    CHECK(getError("LUT_3D_INPUT_RANGE 0\nLUT_3D_SIZE 2\n") == "line 1 of the lut file is invalid");
+}
+
+static void testWrongNumberOfColors()
+{
+    // the last one wins
+    Bytes expected = normalCube;
+    expected[28]   = 0;
+    CHECK(readCube("LUT_3D_SIZE 2\n" + normalColors + "0.5 0.5 0.5\n0 1 1\n").colorCube == expected);
+
+    // a second size starts again
+    CHECK(readCube("LUT_3D_SIZE 3\n" + normalColors + "LUT_3D_SIZE 2\n" + normalColors).colorCube == normalCube);
+}
+
 int main()
 {
     cubeFile = fs::temp_directory_path() / ("vkbasalt_lut_cube_test_" + std::to_string(getpid()) + ".cube");
@@ -151,6 +236,10 @@ int main()
     testOutOfRange();
     testIgnoredLines();
     testInvalidFiles();
+    testDomain();
+    testColorsInDomain();
+    testInvalidDomain();
+    testWrongNumberOfColors();
 
     fs::remove(cubeFile);
     return 0;

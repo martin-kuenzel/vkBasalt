@@ -1,6 +1,8 @@
 #include "lut_cube.hpp"
 
+#include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdlib>
 #include <stdexcept>
 
@@ -20,14 +22,14 @@ namespace vkBasalt
         return end != line.c_str() && !std::isalpha((unsigned char) *end);
     }
 
-    static unsigned char toByte(float value, float min, float max)
+    static unsigned char toByte(float value)
     {
         // values that don't fit into a byte must not be converted
-        if (!(value / (max - min) > 0.0f)) // also true for nan
+        if (!(value > 0.0f)) // also true for nan
             return 0;
-        if (value / (max - min) >= 1.0f)
+        if (value >= 1.0f)
             return 255;
-        return (unsigned char) 255 * (value / (max - min));
+        return (unsigned char) 255 * value;
     }
 
     LutCube::LutCube()
@@ -62,6 +64,8 @@ namespace vkBasalt
 
         if (size == 0)
             throw std::runtime_error("the lut file has no LUT_3D_SIZE");
+
+        convertColors();
     }
     void LutCube::parseLine(std::string line)
     {
@@ -78,19 +82,28 @@ namespace vkBasalt
             if (size < 2 || size > 256)
                 throw std::out_of_range("LUT_3D_SIZE");
 
-            colorCube = std::vector<unsigned char>(size * size * size * 4, 255);
+            colors.clear();
+            colors.reserve(size * size * size);
             return;
         }
         if (line.starts_with("DOMAIN_MIN"))
         {
             line = line.substr(10);
-            splitTripel(line, minX, minY, minZ);
+            splitTripel(line, domainMin[0], domainMin[1], domainMin[2]);
             return;
         }
         if (line.starts_with("DOMAIN_MAX"))
         {
             line = line.substr(10);
-            splitTripel(line, maxX, maxY, maxZ);
+            splitTripel(line, domainMax[0], domainMax[1], domainMax[2]);
+            return;
+        }
+        if (line.starts_with("LUT_3D_INPUT_RANGE")) // the domain in files of Resolve, one minimum and maximum for all channels
+        {
+            float unused, min, max;
+            splitTripel("0 " + line.substr(18), unused, min, max);
+            domainMin = {min, min, min};
+            domainMax = {max, max, max};
             return;
         }
         if (startsWithNumber(line))
@@ -98,26 +111,12 @@ namespace vkBasalt
             if (size == 0)
                 throw std::logic_error("color before LUT_3D_SIZE");
 
-            float         x, y, z;
-            unsigned char outX, outY, outZ;
-            splitTripel(line, x, y, z);
-            clampTripel(x, y, z, outX, outY, outZ);
-            writeColor(currentX, currentY, currentZ, outX, outY, outZ);
-            if (currentX != size - 1)
-            {
-                currentX++;
-            }
-            else if (currentY != size - 1)
-            {
-                currentY++;
-                currentX = 0;
-            }
-            else if (currentZ != size - 1)
-            {
-                currentZ++;
-                currentX = 0;
-                currentY = 0;
-            }
+            std::array<float, 3> color;
+            splitTripel(line, color[0], color[1], color[2]);
+            if (colors.size() < (size_t) (size * size * size))
+                colors.push_back(color);
+            else // too many colors
+                colors.back() = color;
             return;
         }
     }
@@ -148,21 +147,49 @@ namespace vkBasalt
         }
     }
 
-    void LutCube::clampTripel(float x, float y, float z, unsigned char& outX, unsigned char& outY, unsigned char& outZ)
+    void LutCube::convertColors()
     {
-        outX = toByte(x, minX, maxX);
-        outY = toByte(y, minY, maxY);
-        outZ = toByte(z, minZ, maxZ);
-    }
+        std::array<float, 3> scale;
+        for (int i = 0; i < 3; i++)
+        {
+            scale[i] = 1.0f / (domainMax[i] - domainMin[i]);
+            if (!(scale[i] > 0.0f) || !std::isfinite(scale[i])) // also true for nan
+                throw std::runtime_error("the domain of the lut file is invalid, the maximum has to be greater than the minimum");
+        }
 
-    void LutCube::writeColor(int x, int y, int z, unsigned char r, unsigned char g, unsigned char b)
-    {
-        static const int colorSize = 4; // 4 bytes per point in the cube, rgba
+        // The domain is the range of the input, the colors of the table are 0 to 1. But there are also files with a table in the units of
+        // the domain, e.g. both 0 to 255. They are recognized by a color and a domain above 2. Smaller colors can be an ordinary overshoot,
+        // and a table in units like 0 to 255 without a color above 2 would be black.
+        static const float maxOvershoot = 2.0f;
 
-        int locationR = (((z * size) + y) * size + x) * colorSize;
+        float maxColor = 0.0f;
+        for (const auto& color : colors)
+        {
+            for (float value : color)
+            {
+                if (std::isfinite(value))
+                    maxColor = std::max(maxColor, value);
+            }
+        }
+        bool colorsInDomain = maxColor > maxOvershoot && *std::max_element(domainMax.begin(), domainMax.end()) > maxOvershoot;
 
-        colorCube[locationR + 0] = r;
-        colorCube[locationR + 1] = g;
-        colorCube[locationR + 2] = b;
+        if (!colorsInDomain)
+        {
+            inputMin   = domainMin;
+            inputScale = scale;
+        }
+
+        // missing colors are white
+        colorCube = std::vector<unsigned char>(size * size * size * 4, 255);
+        for (size_t i = 0; i < colors.size(); i++)
+        {
+            for (int j = 0; j < 3; j++)
+            {
+                float value          = colors[i][j];
+                colorCube[i * 4 + j] = toByte(colorsInDomain ? (value - domainMin[j]) / (domainMax[j] - domainMin[j]) : value);
+            }
+        }
+        colors.clear();
+        colors.shrink_to_fit();
     }
 } // namespace vkBasalt
