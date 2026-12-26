@@ -79,7 +79,7 @@ makes it unnecessary.
 `.github/workflows/release.yml` starts when a tag `v*` is pushed. `tools/release.sh` contains the actual steps.
 
 1. Check the tag against `meson.build` and `CHANGELOG.md`. The commit of a release has to be on `main`.
-2. Build the 64 bit and the 32 bit library on Ubuntu 22.04 and run the tests. The result needs glibc 2.34 and
+2. Build the 64 bit and the 32 bit library and `vkbasalt-shader-check` on Ubuntu 22.04 and run the tests. The result needs glibc 2.34 and
    the libstdc++ of GCC 11 or newer.
 3. Create a GitHub release with the notes from `CHANGELOG.md`, `vkBasalt-X.Y.Z-x86_64.tar.gz` and `SHA256SUMS`.
    Release candidates are marked as pre-release.

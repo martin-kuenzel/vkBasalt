@@ -307,6 +307,7 @@ sharp = /home/user/other-shaders/LumaSharpen.fx
 - Names of textures are relative to `reshadeTexturePath`, its subdirectories are not searched. Upper and lower case matter, in contrast to Windows. PNG, JPEG, BMP, TGA and DDS are supported.
 - Only the first technique of a shader is used. If a shader has several and they depend on each other, it doesn't work.
 - Compute shaders are not supported.
+- [vkbasalt-shader-check](shader-check.md) finds out which shaders work.
 
 ### Options of shaders
 
