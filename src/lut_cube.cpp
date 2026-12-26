@@ -1,9 +1,35 @@
 #include "lut_cube.hpp"
 
+#include <cctype>
+#include <cstdlib>
 #include <stdexcept>
 
 namespace vkBasalt
 {
+    static const std::string whiteSpace = " \t\r";
+
+    // Everything else that isn't a keyword is ignored, also text like "---" or "info"
+    static bool startsWithNumber(const std::string& line)
+    {
+        if (line[0] >= '0' && line[0] <= '9')
+            return true;
+
+        // -1, +1, .5, but also nan and inf
+        char* end;
+        std::strtof(line.c_str(), &end);
+        return end != line.c_str() && !std::isalpha((unsigned char) *end);
+    }
+
+    static unsigned char toByte(float value, float min, float max)
+    {
+        // values that don't fit into a byte must not be converted
+        if (!(value / (max - min) > 0.0f)) // also true for nan
+            return 0;
+        if (value / (max - min) >= 1.0f)
+            return 255;
+        return (unsigned char) 255 * (value / (max - min));
+    }
+
     LutCube::LutCube()
     {
     }
@@ -21,6 +47,9 @@ namespace vkBasalt
         while (std::getline(cubeStream, line))
         {
             lineNumber++;
+            if (lineNumber == 1 && line.starts_with("\xEF\xBB\xBF")) // byte order mark of UTF-8
+                line = line.substr(3);
+
             try
             {
                 parseLine(line);
@@ -36,17 +65,14 @@ namespace vkBasalt
     }
     void LutCube::parseLine(std::string line)
     {
-        if (line.length() == 0)
+        line = skipWhiteSpace(line);
+        if (line.empty() || line[0] == '#')
         {
             return;
         }
-        if (line[0] == '#')
+        if (line.starts_with("LUT_3D_SIZE"))
         {
-            return;
-        }
-        if (line.find("LUT_3D_SIZE") != std::string::npos)
-        {
-            line = line.substr(line.find("LUT_3D_SIZE") + 11);
+            line = line.substr(11);
             line = skipWhiteSpace(line);
             size = std::stoi(line);
             if (size < 2 || size > 256)
@@ -55,19 +81,19 @@ namespace vkBasalt
             colorCube = std::vector<unsigned char>(size * size * size * 4, 255);
             return;
         }
-        if (line.find("DOMAIN_MIN") != std::string::npos)
+        if (line.starts_with("DOMAIN_MIN"))
         {
-            line = line.substr(line.find("DOMAIN_MIN") + 10);
+            line = line.substr(10);
             splitTripel(line, minX, minY, minZ);
             return;
         }
-        if (line.find("DOMAIN_MAX") != std::string::npos)
+        if (line.starts_with("DOMAIN_MAX"))
         {
-            line = line.substr(line.find("DOMAIN_MAX") + 10);
+            line = line.substr(10);
             splitTripel(line, maxX, maxY, maxZ);
             return;
         }
-        if (line.find_first_of("0123456789") == 0)
+        if (startsWithNumber(line))
         {
             if (size == 0)
                 throw std::logic_error("color before LUT_3D_SIZE");
@@ -98,7 +124,7 @@ namespace vkBasalt
 
     std::string LutCube::skipWhiteSpace(std::string text)
     {
-        while (text.size() > 0 && (text[0] == ' ' || text[0] == '\t'))
+        while (text.size() > 0 && whiteSpace.find(text[0]) != std::string::npos)
         {
             text = text.substr(1);
         }
@@ -107,25 +133,26 @@ namespace vkBasalt
 
     void LutCube::splitTripel(std::string tripel, float& x, float& y, float& z)
     {
-        tripel       = skipWhiteSpace(tripel);
-        size_t after = tripel.find_first_of(" \t\n");
-        x            = std::stof(tripel.substr(0, after));
-        tripel       = tripel.substr(after);
+        for (float* value : {&x, &y, &z})
+        {
+            tripel = skipWhiteSpace(tripel);
 
-        tripel = skipWhiteSpace(tripel);
-        after  = tripel.find_first_of(" \t\n");
-        y      = std::stof(tripel.substr(0, after));
-        tripel = tripel.substr(after);
+            // unlike std::stof, this doesn't fail if the number is too small or too big for a float
+            char* end;
+            *value = std::strtof(tripel.c_str(), &end);
+            if (end == tripel.c_str())
+                throw std::invalid_argument("not a number");
 
-        tripel = skipWhiteSpace(tripel);
-        z      = std::stof(tripel);
+            size_t after = tripel.find_first_of(whiteSpace);
+            tripel       = after == std::string::npos ? "" : tripel.substr(after);
+        }
     }
 
     void LutCube::clampTripel(float x, float y, float z, unsigned char& outX, unsigned char& outY, unsigned char& outZ)
     {
-        outX = (unsigned char) 255 * (x / (maxX - minX));
-        outY = (unsigned char) 255 * (y / (maxY - minY));
-        outZ = (unsigned char) 255 * (z / (maxZ - minZ));
+        outX = toByte(x, minX, maxX);
+        outY = toByte(y, minY, maxY);
+        outZ = toByte(z, minZ, maxZ);
     }
 
     void LutCube::writeColor(int x, int y, int z, unsigned char r, unsigned char g, unsigned char b)
