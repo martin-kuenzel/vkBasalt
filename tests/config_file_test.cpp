@@ -1,5 +1,6 @@
 #include "config_file.hpp"
 #include "config.hpp"
+#include "comma_locale.hpp"
 
 #include <cstdlib>
 #include <filesystem>
@@ -270,6 +271,33 @@ static void testConfig(const fs::path& directory)
     CHECK(Config().getOption<int32_t>("a") == 2);
 }
 
+// The game might have changed the locale, but the file always contains numbers like 1920.5
+static void testCommaLocale(const fs::path& directory)
+{
+    CommaLocale locale;
+
+    fs::path file = directory / "locale.conf";
+    writeTestFile(file, "read = 0.25\nbig = 1234567\nnegative = -1.5e-3\ncomma = 0,25\ngroups = 1.920.000\n");
+    setenv("VKBASALT_CONFIG_FILE", file.c_str(), 1);
+
+    Config config;
+    CHECK(config.getOption<float>("read") == 0.25f);
+    CHECK(config.getOption<float>("big") == 1234567.0f && config.getOption<int32_t>("big") == 1234567);
+    CHECK(config.getOption<float>("negative") == -1.5e-3f);
+    CHECK(config.getOption<float>("comma", 7.0f) == 7.0f && config.getOption<float>("groups", 7.0f) == 7.0f);
+
+    const std::map<std::string, float> values = {{"a", 0.1f}, {"b", 1920.5f}, {"c", 1234567.0f}, {"d", -1.0f / 3.0f}, {"e", 1e-10f}, {"f", 3e30f}};
+    for (const auto& [name, value] : values)
+        config.setOption(name, Config::convertToOption(value));
+    writeTestFile(file, "");
+    CHECK(config.save({}).error.empty());
+    CHECK(readTestFile(file) == "a = 0.1\nb = 1920.5\nc = 1234567\nd = -0.33333334\ne = 1e-10\nf = 3e+30\n");
+
+    Config saved;
+    for (const auto& [name, value] : values)
+        CHECK(saved.getOption<float>(name) == value);
+}
+
 int main()
 {
     char name[] = "/tmp/config_file_test_XXXXXX";
@@ -280,6 +308,7 @@ int main()
     testRoundTrip(directory);
     testFiles(directory);
     testConfig(directory);
+    testCommaLocale(directory);
 
     fs::current_path("/");
     fs::remove_all(directory);
