@@ -11,6 +11,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 
 #include "vulkan_include.hpp"
 
@@ -56,11 +57,14 @@ namespace vkBasalt
     private:
         std::unordered_map<std::string, std::string> options; // from the config file
         std::map<std::string, std::string>           changedOptions;
+        std::set<std::string>                        savedOptions; // from the config file, but written there by save()
         ConfigLocation                               location;
         uint64_t                                     revision = 0;
         mutable std::mutex                           mutex; // vkGetInstanceProcAddr reads without the globalLock
 
         std::optional<std::string> findOption(const std::string& option) const;
+        // The value of findOption can't be used. Shows it to the user if it was in the config file from the start.
+        void reportInvalidValue(const std::string& option, const std::string& value, const std::string& expected) const;
 
         void readConfigLine(std::string line);
         void readConfigFile(std::ifstream& stream);
