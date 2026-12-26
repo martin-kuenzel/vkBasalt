@@ -34,6 +34,13 @@ namespace vkBasalt
         {
             imageViewCreateInfo.image = images[i];
             VkResult result           = pLogicalDevice->vkd.CreateImageView(pLogicalDevice->device, &imageViewCreateInfo, nullptr, &(imageViews[i]));
+            if (result != VK_SUCCESS)
+            {
+                for (uint32_t j = 0; j < i; j++)
+                {
+                    pLogicalDevice->vkd.DestroyImageView(pLogicalDevice->device, imageViews[j], nullptr);
+                }
+            }
             ASSERT_VULKAN(result);
         }
 

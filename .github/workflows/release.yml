@@ -1,0 +1,99 @@
+name: Release
+
+# A tag vX.Y.Z or vX.Y.Z-rc.N creates a release, see docs/releasing.md.
+# Started by hand it is a dry run that only uploads the files as an artifact.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # The library may need the glibc and libstdc++ it was built with, so this has to be old. Ubuntu 22.04 has
+    # glibc 2.35 and GCC 11, which can build the C++20 code. Debian 12 already has glibc 2.36, and older releases
+    # of both no longer get regular updates.
+    container: ubuntu:22.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Install dependencies
+        run: |
+          dpkg --add-architecture i386
+          apt-get update
+          # git is needed by the checkout, it would not create a repository otherwise
+          apt-get install -y --no-install-recommends ca-certificates git g++-multilib gcc-multilib glslang-tools \
+            libvulkan-dev libx11-dev libx11-dev:i386 libxcb1-dev libxcb1-dev:i386 meson ninja-build pkg-config \
+            python3 spirv-headers
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check the version
+        id: version
+        run: |
+          if [[ $GITHUB_EVENT_NAME == push ]]; then
+            version=$(tools/release.sh check "$GITHUB_REF_NAME")
+            # release candidates can be made from dev, releases only from main
+            if [[ $version != *-* ]] && ! git -c safe.directory='*' merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+              echo "::error::the tagged commit is not on main"
+              exit 1
+            fi
+          else
+            version=$(tools/release.sh version)-dry.${GITHUB_SHA::7}
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Write the release notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir out
+          tools/release.sh notes "$VERSION" | tee out/notes.md
+      - name: Build, test and package
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: tools/release.sh build "$VERSION" out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: out/
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: out
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd out
+          sha256sum --check --strict SHA256SUMS
+          options=()
+          if [[ $GITHUB_REF_NAME == *-rc.* ]]; then
+            options+=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "vkBasalt ${GITHUB_REF_NAME#v}" \
+            --notes-file notes.md "${options[@]}" vkBasalt-*.tar.gz SHA256SUMS

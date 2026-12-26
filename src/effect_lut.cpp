@@ -1,6 +1,9 @@
 #include "effect_lut.hpp"
 
+#include <array>
 #include <cstring>
+#include <memory>
+#include <stdexcept>
 
 #include "image_view.hpp"
 #include "descriptor_set.hpp"
@@ -24,17 +27,24 @@ namespace vkBasalt
                          VkExtent2D           imageExtent,
                          std::vector<VkImage> inputImages,
                          std::vector<VkImage> outputImages,
-                         Config*              pConfig)
+                         Config*              pConfig) : LutEffect()
     {
+        this->pLogicalDevice = pLogicalDevice;
+
         vertexCode   = full_screen_triangle_vert;
         fragmentCode = lut_frag;
 
         std::string lutFile = pConfig->getOption<std::string>("lutFile");
 
-        int      height;
-        LutCube  lutCube;
-        stbi_uc* pixels;
-        int32_t  usingPNG = (int32_t)(lutFile.find(".cube") == std::string::npos && lutFile.find(".CUBE") == std::string::npos);
+        if (lutFile.empty())
+            throw std::runtime_error("the option lutFile is not set");
+
+        int                                       height = 0;
+        LutCube                                   lutCube;
+        std::unique_ptr<stbi_uc, void (*)(void*)> image(nullptr, stbi_image_free);
+        const stbi_uc*                            pixels;
+
+        int32_t usingPNG = (int32_t) (lutFile.find(".cube") == std::string::npos && lutFile.find(".CUBE") == std::string::npos);
         if (!usingPNG)
         {
             lutCube = LutCube(lutFile);
@@ -43,28 +53,39 @@ namespace vkBasalt
         }
         else
         {
-            int channels, width;
-            pixels = stbi_load(lutFile.c_str(), &width, &height, &channels, STBI_rgb_alpha);
-            if (width != height * height)
-            {
-                Logger::err("bad lut");
-            }
+            int channels, width = 0;
+            image.reset(stbi_load(lutFile.c_str(), &width, &height, &channels, STBI_rgb_alpha));
+            pixels = image.get();
+            if (!pixels)
+                throw std::runtime_error("can't read the lut file " + lutFile);
+            if (height < 2 || height > 256 || width != height * height)
+                throw std::runtime_error("the lut file has the wrong size " + std::to_string(width) + "x" + std::to_string(height)
+                                         + ", the width has to be the square of the height");
         }
 
-        std::vector<VkSpecializationMapEntry> specMapEntrys(2);
+        // images use the defaults of lutCube for the input
+        struct
+        {
+            int32_t              size;
+            int32_t              flipGB;
+            std::array<float, 3> inputMin;
+            std::array<float, 3> inputScale;
+        } specData = {height, usingPNG, lutCube.inputMin, lutCube.inputScale};
+
+        // every value has 4 bytes
+        std::vector<VkSpecializationMapEntry> specMapEntrys(sizeof(specData) / 4);
         for (uint32_t i = 0; i < specMapEntrys.size(); i++)
         {
             specMapEntrys[i].constantID = i;
-            specMapEntrys[i].offset     = sizeof(int32_t) * i;
-            specMapEntrys[i].size       = sizeof(int32_t);
+            specMapEntrys[i].offset     = 4 * i;
+            specMapEntrys[i].size       = 4;
         }
-        std::vector<int32_t> specData = {height, usingPNG};
 
         VkSpecializationInfo fragmentSpecializationInfo;
         fragmentSpecializationInfo.mapEntryCount = specMapEntrys.size();
         fragmentSpecializationInfo.pMapEntries   = specMapEntrys.data();
-        fragmentSpecializationInfo.dataSize      = specMapEntrys.size() * sizeof(int32_t);
-        fragmentSpecializationInfo.pData         = specData.data();
+        fragmentSpecializationInfo.dataSize      = sizeof(specData);
+        fragmentSpecializationInfo.pData         = &specData;
 
         pVertexSpecInfo   = nullptr;
         pFragmentSpecInfo = &fragmentSpecializationInfo;
@@ -79,12 +100,8 @@ namespace vkBasalt
                                 VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                                 lutMemory)[0];
 
-        uploadToImage(pLogicalDevice, lutImage, lutImageExtent, height * height * height * 4, pixels);
-
-        if (usingPNG)
-        {
-            stbi_image_free(pixels);
-        }
+        if (!lutImage || !uploadToImage(pLogicalDevice, lutImage, lutImageExtent, height * height * height * 4, pixels))
+            throw std::runtime_error("there is not enough graphics memory for the lut");
 
         lutImageView = createImageViews(pLogicalDevice, VK_FORMAT_R8G8B8A8_UNORM, std::vector<VkImage>(1, lutImage), VK_IMAGE_VIEW_TYPE_3D)[0];
 

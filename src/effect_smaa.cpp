@@ -1,6 +1,7 @@
 #include "effect_smaa.hpp"
 
 #include <cstring>
+#include <stdexcept>
 
 #include "image_view.hpp"
 #include "descriptor_set.hpp"
@@ -15,6 +16,7 @@
 
 #include "AreaTex.h"
 #include "SearchTex.h"
+#include "effect_settings.hpp"
 #include "shader_sources.hpp"
 
 namespace vkBasalt
@@ -24,7 +26,7 @@ namespace vkBasalt
                            VkExtent2D           imageExtent,
                            std::vector<VkImage> inputImages,
                            std::vector<VkImage> outputImages,
-                           Config*              pConfig)
+                           Config*              pConfig) : SmaaEffect()
     {
         Logger::debug("in creating SmaaEffect");
 
@@ -47,17 +49,6 @@ namespace vkBasalt
         edgeImages  = std::vector<VkImage>(edgeAndBlendImages.begin(), edgeAndBlendImages.begin() + edgeAndBlendImages.size() / 2);
         blendImages = std::vector<VkImage>(edgeAndBlendImages.begin() + edgeAndBlendImages.size() / 2, edgeAndBlendImages.end());
 
-        inputImageViews = createImageViews(pLogicalDevice, format, inputImages);
-        Logger::debug("created input ImageViews");
-        edgeImageViews = createImageViews(pLogicalDevice, VK_FORMAT_B8G8R8A8_UNORM, edgeImages);
-        Logger::debug("created edge  ImageViews");
-        blendImageViews = createImageViews(pLogicalDevice, VK_FORMAT_B8G8R8A8_UNORM, blendImages);
-        Logger::debug("created blend ImageViews");
-        outputImageViews = createImageViews(pLogicalDevice, format, outputImages);
-        Logger::debug("created output ImageViews");
-        sampler = createSampler(pLogicalDevice);
-        Logger::debug("created sampler");
-
         VkExtent3D areaImageExtent = {AREATEX_WIDTH, AREATEX_HEIGHT, 1};
 
         areaImage = createImages(pLogicalDevice,
@@ -78,9 +69,20 @@ namespace vkBasalt
                                    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                                    searchMemory)[0];
 
-        uploadToImage(pLogicalDevice, areaImage, areaImageExtent, AREATEX_SIZE, areaTexBytes);
+        if (!edgeImages[0] || !areaImage || !searchImage || !uploadToImage(pLogicalDevice, areaImage, areaImageExtent, AREATEX_SIZE, areaTexBytes)
+            || !uploadToImage(pLogicalDevice, searchImage, searchImageExtent, SEARCHTEX_SIZE, searchTexBytes))
+            throw std::runtime_error("there is not enough graphics memory");
 
-        uploadToImage(pLogicalDevice, searchImage, searchImageExtent, SEARCHTEX_SIZE, searchTexBytes);
+        inputImageViews = createImageViews(pLogicalDevice, format, inputImages);
+        Logger::debug("created input ImageViews");
+        edgeImageViews = createImageViews(pLogicalDevice, VK_FORMAT_B8G8R8A8_UNORM, edgeImages);
+        Logger::debug("created edge  ImageViews");
+        blendImageViews = createImageViews(pLogicalDevice, VK_FORMAT_B8G8R8A8_UNORM, blendImages);
+        Logger::debug("created blend ImageViews");
+        outputImageViews = createImageViews(pLogicalDevice, format, outputImages);
+        Logger::debug("created output ImageViews");
+        sampler = createSampler(pLogicalDevice);
+        Logger::debug("created sampler");
 
         areaImageView = createImageViews(pLogicalDevice, VK_FORMAT_R8G8_UNORM, std::vector<VkImage>(1, areaImage))[0];
         Logger::debug("after creating area ImageView");
@@ -113,10 +115,10 @@ namespace vkBasalt
         };
 
         SmaaOptions smaaOptions;
-        smaaOptions.threshold          = pConfig->getOption<float>("smaaThreshold", 0.05f);
-        smaaOptions.maxSearchSteps     = pConfig->getOption<int32_t>("smaaMaxSearchSteps", 32);
-        smaaOptions.maxSearchStepsDiag = pConfig->getOption<int32_t>("smaaMaxSearchStepsDiag", 16);
-        smaaOptions.cornerRounding     = pConfig->getOption<int32_t>("smaaCornerRounding", 25);
+        smaaOptions.threshold          = pConfig->getOption<float>("smaaThreshold", defaults::smaaThreshold);
+        smaaOptions.maxSearchSteps     = pConfig->getOption<int32_t>("smaaMaxSearchSteps", defaults::smaaMaxSearchSteps);
+        smaaOptions.maxSearchStepsDiag = pConfig->getOption<int32_t>("smaaMaxSearchStepsDiag", defaults::smaaMaxSearchStepsDiag);
+        smaaOptions.cornerRounding     = pConfig->getOption<int32_t>("smaaCornerRounding", defaults::smaaCornerRounding);
 
         createShaderModule(pLogicalDevice, smaa_edge_vert, &edgeVertexModule);
 
@@ -352,17 +354,26 @@ namespace vkBasalt
         pLogicalDevice->vkd.FreeMemory(pLogicalDevice->device, imageMemory, nullptr);
         pLogicalDevice->vkd.FreeMemory(pLogicalDevice->device, areaMemory, nullptr);
         pLogicalDevice->vkd.FreeMemory(pLogicalDevice->device, searchMemory, nullptr);
-        for (unsigned int i = 0; i < edgeFramebuffers.size(); i++)
+        for (auto framebuffers : {&edgeFramebuffers, &blendFramebuffers, &neignborFramebuffers})
         {
-            pLogicalDevice->vkd.DestroyFramebuffer(pLogicalDevice->device, edgeFramebuffers[i], nullptr);
-            pLogicalDevice->vkd.DestroyFramebuffer(pLogicalDevice->device, blendFramebuffers[i], nullptr);
-            pLogicalDevice->vkd.DestroyFramebuffer(pLogicalDevice->device, neignborFramebuffers[i], nullptr);
-            pLogicalDevice->vkd.DestroyImageView(pLogicalDevice->device, inputImageViews[i], nullptr);
-            pLogicalDevice->vkd.DestroyImageView(pLogicalDevice->device, edgeImageViews[i], nullptr);
-            pLogicalDevice->vkd.DestroyImageView(pLogicalDevice->device, blendImageViews[i], nullptr);
-            pLogicalDevice->vkd.DestroyImageView(pLogicalDevice->device, outputImageViews[i], nullptr);
-            pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, edgeImages[i], nullptr);
-            pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, blendImages[i], nullptr);
+            for (auto& framebuffer : *framebuffers)
+            {
+                pLogicalDevice->vkd.DestroyFramebuffer(pLogicalDevice->device, framebuffer, nullptr);
+            }
+        }
+        for (auto imageViews : {&inputImageViews, &edgeImageViews, &blendImageViews, &outputImageViews})
+        {
+            for (auto& imageView : *imageViews)
+            {
+                pLogicalDevice->vkd.DestroyImageView(pLogicalDevice->device, imageView, nullptr);
+            }
+        }
+        for (auto images : {&edgeImages, &blendImages})
+        {
+            for (auto& image : *images)
+            {
+                pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, image, nullptr);
+            }
         }
         Logger::debug("after DestroyImageView");
         pLogicalDevice->vkd.DestroyImageView(pLogicalDevice->device, areaImageView, nullptr);

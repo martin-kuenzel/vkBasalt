@@ -1,6 +1,7 @@
 #ifndef LUT_CUBE_HPP_INCLUDED
 #define LUT_CUBE_HPP_INCLUDED
 
+#include <array>
 #include <vector>
 #include <fstream>
 #include <string>
@@ -23,38 +24,38 @@ namespace vkBasalt
 
        so the vector will have a length of size*size*size*4
 
+       the position of a color in the cube is (color - inputMin) * inputScale, 0 is the first and 1 the last point
+
        See: https://wwwimages2.adobe.com/content/dam/acom/en/products/speedgrade/cc/pdfs/cube-lut-specification-1.0.pdf
     */
     class LutCube
     {
     public:
         std::vector<unsigned char> colorCube;
-        int                        size;
+        int                        size = 0;
+
+        std::array<float, 3> inputMin   = {0.0f, 0.0f, 0.0f};
+        std::array<float, 3> inputScale = {1.0f, 1.0f, 1.0f};
+
+        // Throws a std::runtime_error if the file can't be used
 
         LutCube(const std::string& file);
         LutCube();
 
     private:
-        float minX = 0.0f;
-        float minY = 0.0f;
-        float minZ = 0.0f;
+        std::array<float, 3> domainMin = {0.0f, 0.0f, 0.0f};
+        std::array<float, 3> domainMax = {1.0f, 1.0f, 1.0f};
 
-        float maxX = 1.0f;
-        float maxY = 1.0f;
-        float maxZ = 1.0f;
-
-        int currentX = 0;
-        int currentY = 0;
-        int currentZ = 0;
-
-        void writeColor(int x, int y, int z, unsigned char r, unsigned char g, unsigned char b);
+        // the colors as in the file, the domain can come after them
+        std::vector<std::array<float, 3>> colors;
 
         void parseLine(std::string line);
 
         // splits a tripel of floats
         void splitTripel(std::string tripel, float& x, float& y, float& z);
 
-        void clampTripel(float x, float y, float z, unsigned char& outX, unsigned char& outY, unsigned char& outZ);
+        // fills colorCube, inputMin and inputScale
+        void convertColors();
 
         // returns the text without leading whitespace
         std::string skipWhiteSpace(std::string text);

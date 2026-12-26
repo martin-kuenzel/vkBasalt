@@ -3,11 +3,13 @@
 #include <cstring>
 #include <climits>
 #include <cstdlib>
-#include <cassert>
 
 #include <set>
 #include <variant>
 #include <algorithm>
+#include <filesystem>
+#include <memory>
+#include <stdexcept>
 
 #include "image_view.hpp"
 #include "descriptor_set.hpp"
@@ -28,13 +30,69 @@
 
 namespace vkBasalt
 {
+    namespace
+    {
+        // The functions that create images only log an error and return null handles if it fails
+        template<typename T>
+        void checkHandle(T handle, const std::string& description)
+        {
+            if (handle == VK_NULL_HANDLE)
+                throw std::runtime_error("the graphics driver can't create " + description);
+        }
+
+        template<typename T>
+        void checkHandles(const std::vector<T>& handles, const std::string& description)
+        {
+            for (T handle : handles)
+            {
+                checkHandle(handle, description);
+            }
+        }
+
+        // The messages look like "/path/Shader.fx(12, 3): error X3000: syntax error", the ones of the preprocessor contain "preprocessor error"
+        // Returns an empty string if there are only warnings
+        std::string getFirstError(const std::string& messages, const std::string& shaderFile)
+        {
+            std::istringstream stream(messages);
+            for (std::string line; std::getline(stream, line);)
+            {
+                for (const std::string type : {"): error", "): preprocessor error"})
+                {
+                    size_t end   = line.find(type);
+                    size_t begin = end != std::string::npos ? line.rfind('(', end) : end;
+                    if (begin == std::string::npos)
+                        continue;
+
+                    std::string file       = line.substr(0, begin);
+                    std::string lineNumber = line.substr(begin + 1, line.find(',', begin) - begin - 1);
+                    std::string message    = "line " + lineNumber + ": " + line.substr(end + 3);
+                    return file == shaderFile ? message : std::filesystem::path(file).filename().string() + " " + message;
+                }
+            }
+            return "";
+        }
+
+        bool isBackBufferOrDepth(const reshadefx::texture_info& texture)
+        {
+            return texture.semantic == "COLOR" || texture.semantic == "DEPTH";
+        }
+
+        // the name of the image file of a texture or nullptr if it has none
+        const std::string* getTextureSource(const reshadefx::texture_info& texture)
+        {
+            auto source = std::find_if(texture.annotations.begin(), texture.annotations.end(), [](const auto& a) { return a.name == "source"; });
+            return source != texture.annotations.end() ? &source->value.string_data : nullptr;
+        }
+    } // namespace
+
     ReshadeEffect::ReshadeEffect(LogicalDevice*       pLogicalDevice,
                                  VkFormat             format,
                                  VkExtent2D           imageExtent,
                                  std::vector<VkImage> inputImages,
                                  std::vector<VkImage> outputImages,
                                  Config*              pConfig,
-                                 std::string          effectName)
+                                 std::string          effectName,
+                                 std::string          shaderFile)
     {
         Logger::debug("in creating ReshadeEffect");
 
@@ -47,6 +105,42 @@ namespace vkBasalt
         inputOutputFormatUNORM = convertToUNORM(format);
         inputOutputFormatSRGB  = convertToSRGB(format);
 
+        // most problems are found here, before anything is created
+        loadShader(shaderFile);
+
+        // the destructor isn't called if the constructor fails
+        try
+        {
+            createResources(format);
+        }
+        catch (...)
+        {
+            destroy();
+            throw;
+        }
+        Logger::debug("finished creating Reshade effect");
+    }
+
+    void ReshadeEffect::checkShader(LogicalDevice* pLogicalDevice, VkFormat format, VkExtent2D imageExtent, Config* pConfig, std::string shaderFile)
+    {
+        ReshadeEffect effect;
+        effect.pLogicalDevice         = pLogicalDevice;
+        effect.imageExtent            = imageExtent;
+        effect.pConfig                = pConfig;
+        effect.inputOutputFormatUNORM = convertToUNORM(format);
+        effect.inputOutputFormatSRGB  = convertToSRGB(format);
+        effect.loadShader(shaderFile);
+    }
+
+    void ReshadeEffect::loadShader(const std::string& shaderFile)
+    {
+        createReshadeModule(shaderFile);
+        checkTechnique();
+        checkTextures();
+    }
+
+    void ReshadeEffect::createResources(VkFormat format)
+    {
         inputImageViewsSRGB  = createImageViews(pLogicalDevice, inputOutputFormatSRGB, inputImages);
         inputImageViewsUNORM = createImageViews(pLogicalDevice, inputOutputFormatUNORM, inputImages);
         Logger::debug("created input ImageViews");
@@ -54,7 +148,18 @@ namespace vkBasalt
         outputImageViewsUNORM = createImageViews(pLogicalDevice, inputOutputFormatUNORM, outputImages);
         Logger::debug("created ImageViews");
 
-        createReshadeModule();
+        VkShaderModuleCreateInfo shaderCreateInfo;
+        shaderCreateInfo.sType    = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+        shaderCreateInfo.pNext    = nullptr;
+        shaderCreateInfo.flags    = 0;
+        shaderCreateInfo.codeSize = module.spirv.size() * sizeof(uint32_t);
+        shaderCreateInfo.pCode    = module.spirv.data();
+
+        VkShaderModule newModule;
+        VkResult       result = pLogicalDevice->vkd.CreateShaderModule(pLogicalDevice->device, &shaderCreateInfo, nullptr, &newModule);
+        ASSERT_VULKAN(result);
+        shaderModule = newModule;
+        Logger::debug("created reshade shaderModule");
 
         enumerateReshadeUniforms(module);
 
@@ -63,16 +168,26 @@ namespace vkBasalt
         bufferSize = module.total_uniform_size;
         if (bufferSize)
         {
-            createBuffer(pLogicalDevice,
-                         bufferSize,
-                         VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
-                         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                         stagingBuffer,
-                         stagingBufferMemory);
+            if (!createBuffer(pLogicalDevice,
+                              bufferSize,
+                              VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                              VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                              stagingBuffer,
+                              stagingBufferMemory))
+                throw std::runtime_error("the graphics driver can't create the buffer for the uniforms");
+
+            // Uniforms without a known source are never written
+            void* data;
+            result = pLogicalDevice->vkd.MapMemory(pLogicalDevice->device, stagingBufferMemory, 0, bufferSize, 0, &data);
+            ASSERT_VULKAN(result);
+            std::memset(data, 0, bufferSize);
+            pLogicalDevice->vkd.UnmapMemory(pLogicalDevice->device, stagingBufferMemory);
         }
 
         stencilFormat = getStencilFormat(pLogicalDevice);
         Logger::debug("Stencil Format: " + std::to_string(stencilFormat));
+        if (stencilFormat == VK_FORMAT_UNDEFINED)
+            throw std::runtime_error("the graphics driver has no supported stencil format");
         textureMemory.push_back(VK_NULL_HANDLE);
         stencilImage = createImages(pLogicalDevice,
                                     1,
@@ -81,210 +196,88 @@ namespace vkBasalt
                                     VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
                                     VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                                     textureMemory.back())[0];
+        checkHandle(stencilImage, "the stencil image");
 
         stencilImageView = createImageViews(
             pLogicalDevice, stencilFormat, {stencilImage}, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)[0];
 
         std::vector<std::vector<VkImageView>> imageViewVector;
 
-        for (size_t i = 0; i < module.textures.size(); i++)
+        for (const auto& texture : module.textures)
         {
-            textureMipLevels[module.textures[i].unique_name] = module.textures[i].levels;
-            textureExtents[module.textures[i].unique_name]   = {module.textures[i].width, module.textures[i].height, 1};
-            if (module.textures[i].semantic == "COLOR")
+            const std::string& name = texture.unique_name;
+
+            textureMipLevels[name] = texture.levels;
+            textureExtents[name]   = {texture.width, texture.height, 1};
+            // TODO use the depth image from the beginning
+            if (isBackBufferOrDepth(texture))
             {
-                textureImageViewsUNORM[module.textures[i].unique_name] = inputImageViewsUNORM;
-                renderImageViewsUNORM[module.textures[i].unique_name]  = inputImageViewsUNORM;
+                textureImageViewsUNORM[name] = inputImageViewsUNORM;
+                renderImageViewsUNORM[name]  = inputImageViewsUNORM;
 
-                textureImageViewsSRGB[module.textures[i].unique_name] = inputImageViewsSRGB;
-                renderImageViewsSRGB[module.textures[i].unique_name]  = inputImageViewsSRGB;
+                textureImageViewsSRGB[name] = inputImageViewsSRGB;
+                renderImageViewsSRGB[name]  = inputImageViewsSRGB;
 
-                textureFormatsUNORM[module.textures[i].unique_name] = inputOutputFormatUNORM;
-                textureFormatsSRGB[module.textures[i].unique_name]  = inputOutputFormatSRGB;
+                textureFormatsUNORM[name] = inputOutputFormatUNORM;
+                textureFormatsSRGB[name]  = inputOutputFormatSRGB;
                 continue;
             }
-            if (module.textures[i].semantic == "DEPTH")
-            {
-                textureImageViewsUNORM[module.textures[i].unique_name] = inputImageViewsUNORM;
-                renderImageViewsUNORM[module.textures[i].unique_name]  = inputImageViewsUNORM;
 
-                textureImageViewsSRGB[module.textures[i].unique_name] = inputImageViewsSRGB;
-                renderImageViewsSRGB[module.textures[i].unique_name]  = inputImageViewsSRGB;
+            bool     hasSource   = getTextureSource(texture);
+            VkFormat imageFormat = convertReshadeFormat(texture.format);
 
-                textureFormatsUNORM[module.textures[i].unique_name] = inputOutputFormatUNORM;
-                textureFormatsSRGB[module.textures[i].unique_name]  = inputOutputFormatSRGB;
-                continue;
-            }
-            VkExtent3D textureExtent = {module.textures[i].width, module.textures[i].height, 1};
+            textureFormatsUNORM[name] = convertToUNORM(imageFormat);
+            textureFormatsSRGB[name]  = convertToSRGB(imageFormat);
+
             // TODO handle mip map levels correctly
             // TODO handle pooled textures better
-            if (const auto source = std::find_if(
-                    module.textures[i].annotations.begin(), module.textures[i].annotations.end(), [](const auto& a) { return a.name == "source"; });
-                source == module.textures[i].annotations.end())
+            VkImageUsageFlags usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+            if (!hasSource)
+                usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+
+            textureMemory.push_back(VK_NULL_HANDLE);
+            std::vector<VkImage> images = createImages(pLogicalDevice,
+                                                       1,
+                                                       textureExtents[name],
+                                                       imageFormat, // TODO search for format and save it
+                                                       usage,
+                                                       VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                                                       textureMemory.back(),
+                                                       texture.levels);
+
+            textureImages[name] = images;
+            checkHandles(images, "the texture " + name.substr(3) + " with " + std::to_string(texture.width) + "x" + std::to_string(texture.height));
+
+            // every swapchain image uses the same texture
+            auto createTextureViews = [&](VkFormat viewFormat, uint32_t mipLevels) {
+                VkImageView imageView =
+                    createImageViews(pLogicalDevice, viewFormat, images, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_COLOR_BIT, mipLevels)[0];
+                return std::vector<VkImageView>(inputImages.size(), imageView);
+            };
+            textureImageViewsUNORM[name] = createTextureViews(textureFormatsUNORM[name], texture.levels);
+            textureImageViewsSRGB[name]  = createTextureViews(textureFormatsSRGB[name], texture.levels);
+
+            if (hasSource)
             {
-                textureMemory.push_back(VK_NULL_HANDLE);
-                std::vector<VkImage> images = createImages(pLogicalDevice,
-                                                           1,
-                                                           textureExtent,
-                                                           convertReshadeFormat(module.textures[i].format),
-                                                           VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
-                                                               | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
-                                                           VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                                                           textureMemory.back(),
-                                                           module.textures[i].levels);
-
-                textureImages[module.textures[i].unique_name] = images;
-                std::vector<VkImageView> imageViewsUNORM =
-                    std::vector<VkImageView>(inputImages.size(),
-                                             createImageViews(pLogicalDevice,
-                                                              convertToUNORM(convertReshadeFormat(module.textures[i].format)),
-                                                              images,
-                                                              VK_IMAGE_VIEW_TYPE_2D,
-                                                              VK_IMAGE_ASPECT_COLOR_BIT,
-                                                              module.textures[i].levels)[0]);
-
-                std::vector<VkImageView> imageViewsSRGB =
-                    std::vector<VkImageView>(inputImages.size(),
-                                             createImageViews(pLogicalDevice,
-                                                              convertToSRGB(convertReshadeFormat(module.textures[i].format)),
-                                                              images,
-                                                              VK_IMAGE_VIEW_TYPE_2D,
-                                                              VK_IMAGE_ASPECT_COLOR_BIT,
-                                                              module.textures[i].levels)[0]);
-
-                textureImageViewsUNORM[module.textures[i].unique_name] = imageViewsUNORM;
-                textureImageViewsSRGB[module.textures[i].unique_name]  = imageViewsSRGB;
-
-                if (module.textures[i].levels > 1)
-                {
-
-                    renderImageViewsUNORM[module.textures[i].unique_name] = std::vector<VkImageView>(
-                        inputImages.size(),
-                        createImageViews(pLogicalDevice, convertToUNORM(convertReshadeFormat(module.textures[i].format)), images)[0]);
-
-                    renderImageViewsSRGB[module.textures[i].unique_name] = std::vector<VkImageView>(
-                        inputImages.size(),
-                        createImageViews(pLogicalDevice, convertToSRGB(convertReshadeFormat(module.textures[i].format)), images)[0]);
-                }
-                else
-                {
-                    renderImageViewsUNORM[module.textures[i].unique_name] = imageViewsUNORM;
-                    renderImageViewsSRGB[module.textures[i].unique_name]  = imageViewsSRGB;
-                }
-
-                textureFormatsUNORM[module.textures[i].unique_name] = convertToUNORM(convertReshadeFormat(module.textures[i].format));
-                textureFormatsSRGB[module.textures[i].unique_name]  = convertToSRGB(convertReshadeFormat(module.textures[i].format));
-                changeImageLayout(pLogicalDevice, images, module.textures[i].levels);
+                const std::vector<unsigned char>& pixels = texturePixels[name];
+                if (!uploadToImage(pLogicalDevice, images[0], textureExtents[name], pixels.size(), pixels.data(), texture.levels))
+                    throw std::runtime_error("there is not enough graphics memory for the texture " + *getTextureSource(texture));
+                texturePixels.erase(name);
                 continue;
+            }
+
+            if (texture.levels > 1)
+            {
+                renderImageViewsUNORM[name] = createTextureViews(textureFormatsUNORM[name], 1);
+                renderImageViewsSRGB[name]  = createTextureViews(textureFormatsSRGB[name], 1);
             }
             else
             {
-                textureMemory.push_back(VK_NULL_HANDLE);
-                std::vector<VkImage> images =
-                    createImages(pLogicalDevice,
-                                 1,
-                                 textureExtent,
-                                 convertReshadeFormat(module.textures[i].format), // TODO search for format and save it
-                                 VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
-                                 VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                                 textureMemory.back(),
-                                 module.textures[i].levels);
-
-                textureImages[module.textures[i].unique_name] = images;
-
-                std::vector<VkImageView> imageViews = createImageViews(pLogicalDevice,
-                                                                       convertToUNORM(convertReshadeFormat(module.textures[i].format)),
-                                                                       images,
-                                                                       VK_IMAGE_VIEW_TYPE_2D,
-                                                                       VK_IMAGE_ASPECT_COLOR_BIT,
-                                                                       module.textures[i].levels);
-
-                std::vector<VkImageView> imageViewsUNORM = std::vector<VkImageView>(inputImages.size(), imageViews[0]);
-
-                imageViews = createImageViews(pLogicalDevice,
-                                              convertToSRGB(convertReshadeFormat(module.textures[i].format)),
-                                              images,
-                                              VK_IMAGE_VIEW_TYPE_2D,
-                                              VK_IMAGE_ASPECT_COLOR_BIT,
-                                              module.textures[i].levels);
-
-                std::vector<VkImageView> imageViewsSRGB = std::vector<VkImageView>(inputImages.size(), imageViews[0]);
-
-                textureImageViewsUNORM[module.textures[i].unique_name] = imageViewsUNORM;
-                textureImageViewsSRGB[module.textures[i].unique_name]  = imageViewsSRGB;
-
-                renderImageViewsUNORM[module.textures[i].unique_name] = imageViewsUNORM;
-                renderImageViewsSRGB[module.textures[i].unique_name]  = imageViewsSRGB;
-
-                textureFormatsUNORM[module.textures[i].unique_name] = convertToUNORM(convertReshadeFormat(module.textures[i].format));
-                textureFormatsSRGB[module.textures[i].unique_name]  = convertToSRGB(convertReshadeFormat(module.textures[i].format));
-
-                int desiredChannels;
-                switch (textureFormatsUNORM[module.textures[i].unique_name])
-                {
-                    case VK_FORMAT_R8_UNORM: desiredChannels = STBI_grey; break;
-                    case VK_FORMAT_R8G8_UNORM:
-                        desiredChannels = STBI_rgb_alpha; // TODO why doesn't STBI_grey_alpha work?
-                        break;
-                    case VK_FORMAT_R8G8B8A8_UNORM: desiredChannels = STBI_rgb_alpha; break;
-                    case VK_FORMAT_R8G8B8A8_SRGB: desiredChannels = STBI_rgb_alpha; break;
-                    default:
-                        Logger::err("unsupported texture upload format" + std::to_string(textureFormatsUNORM[module.textures[i].unique_name]));
-                        desiredChannels = 4;
-                        break;
-                }
-
-                std::string          filePath = pConfig->getOption<std::string>("reshadeTexturePath") + "/" + source->value.string_data;
-                stbi_uc*             pixels;
-                std::vector<stbi_uc> resizedPixels;
-                uint32_t             size;
-                int                  width;
-                int                  height;
-
-                size = textureExtent.width * textureExtent.height * desiredChannels;
-
-                FILE* const file = fopen(filePath.c_str(), "rb");
-
-                if (file == nullptr)
-                {
-                    Logger::err("couldn't open texture: " + filePath);
-                }
-                if (stbi_dds_test_file(file))
-                {
-                    int channels;
-                    pixels = stbi_dds_load_from_file(file, &width, &height, &channels, desiredChannels);
-                }
-                else
-                {
-                    int channels;
-                    pixels = stbi_load_from_file(file, &width, &height, &channels, desiredChannels);
-                }
-
-                // change RGBA to RG
-                if (textureFormatsUNORM[module.textures[i].unique_name] == VK_FORMAT_R8G8_UNORM)
-                {
-                    uint32_t pos = 0;
-                    for (uint32_t j = 0; j < size; j += 4)
-                    {
-                        pixels[pos] = pixels[j];
-                        pos++;
-                        pixels[pos] = pixels[j + 1];
-                        pos++;
-                    }
-                    size /= 2;
-                    desiredChannels /= 2;
-                }
-
-                if (static_cast<uint32_t>(width) != textureExtent.width || static_cast<uint32_t>(height) != textureExtent.height)
-                {
-                    resizedPixels.resize(size);
-                    stbir_resize_uint8(pixels, width, height, 0, resizedPixels.data(), textureExtent.width, textureExtent.height, 0, desiredChannels);
-                }
-
-                uploadToImage(
-                    pLogicalDevice, images[0], textureExtent, size, resizedPixels.size() ? resizedPixels.data() : pixels, module.textures[i].levels);
-                stbi_image_free(pixels);
+                renderImageViewsUNORM[name] = textureImageViewsUNORM[name];
+                renderImageViewsSRGB[name]  = textureImageViewsSRGB[name];
             }
+            // some shaders read the last frame from it, garbage could stay visible forever
+            clearImages(pLogicalDevice, images, texture.levels);
         }
 
         for (size_t i = 0; i < module.samplers.size(); i++)
@@ -310,7 +303,9 @@ namespace vkBasalt
         bufferPoolSize.type            = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
         bufferPoolSize.descriptorCount = 3;
 
-        std::vector<VkDescriptorPoolSize> poolSizes = {imagePoolSize, bufferPoolSize};
+        std::vector<VkDescriptorPoolSize> poolSizes = {bufferPoolSize};
+        if (imagePoolSize.descriptorCount)
+            poolSizes.push_back(imagePoolSize);
 
         descriptorPool = createDescriptorPool(pLogicalDevice, poolSizes);
         Logger::debug("created descriptorPool");
@@ -327,8 +322,18 @@ namespace vkBasalt
             bufferDescriptorSet = writeBufferDescriptorSet(pLogicalDevice, descriptorPool, uniformDescriptorSetLayout, stagingBuffer);
         }
 
-        inputDescriptorSets =
-            allocateAndWriteImageSamplerDescriptorSets(pLogicalDevice, descriptorPool, imageSamplerDescriptorSetLayout, samplers, imageViewVector);
+        // a shader that only draws a pattern has no samplers
+        auto createSamplerDescriptorSets = [&]() {
+            std::vector<VkDescriptorSet> descriptorSets;
+            if (!samplers.empty())
+            {
+                descriptorSets = allocateAndWriteImageSamplerDescriptorSets(
+                    pLogicalDevice, descriptorPool, imageSamplerDescriptorSetLayout, samplers, imageViewVector);
+            }
+            return descriptorSets;
+        };
+
+        inputDescriptorSets = createSamplerDescriptorSets();
 
         // count the back buffer writes
         for (auto& pass : module.techniques[0].passes)
@@ -351,21 +356,21 @@ namespace vkBasalt
                                             VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                                             textureMemory.back());
 
+            checkHandles(backBufferImages, "the back buffer images");
+
             backBufferImageViewsSRGB  = createImageViews(pLogicalDevice, inputOutputFormatSRGB, backBufferImages);
             backBufferImageViewsUNORM = createImageViews(pLogicalDevice, inputOutputFormatUNORM, backBufferImages);
 
             std::replace(imageViewVector.begin(), imageViewVector.end(), inputImageViewsSRGB, backBufferImageViewsSRGB);
             std::replace(imageViewVector.begin(), imageViewVector.end(), inputImageViewsUNORM, backBufferImageViewsUNORM);
 
-            backBufferDescriptorSets = allocateAndWriteImageSamplerDescriptorSets(
-                pLogicalDevice, descriptorPool, imageSamplerDescriptorSetLayout, samplers, imageViewVector);
+            backBufferDescriptorSets = createSamplerDescriptorSets();
         }
         if (outputWrites > 2)
         {
             std::replace(imageViewVector.begin(), imageViewVector.end(), backBufferImageViewsSRGB, outputImageViewsSRGB);
             std::replace(imageViewVector.begin(), imageViewVector.end(), backBufferImageViewsUNORM, outputImageViewsUNORM);
-            outputDescriptorSets = allocateAndWriteImageSamplerDescriptorSets(
-                pLogicalDevice, descriptorPool, imageSamplerDescriptorSetLayout, samplers, imageViewVector);
+            outputDescriptorSets = createSamplerDescriptorSets();
         }
 
         Logger::debug("after writing ImageSamplerDescriptorSets");
@@ -428,7 +433,7 @@ namespace vkBasalt
                 colorBlendAttachment.srcAlphaBlendFactor = convertReshadeBlendFactor(pass.src_blend_alpha);
                 colorBlendAttachment.dstAlphaBlendFactor = convertReshadeBlendFactor(pass.dest_blend_alpha);
                 colorBlendAttachment.alphaBlendOp        = convertReshadeBlendOp(pass.blend_op_alpha);
-                colorBlendAttachment.colorWriteMask      = pass.color_write_mask;
+                colorBlendAttachment.colorWriteMask      = pass.color_write_mask & 0xF; // the shader can set more bits
 
                 attachmentBlendStates.push_back(colorBlendAttachment);
 
@@ -447,14 +452,6 @@ namespace vkBasalt
             scissor.extent.height = pass.viewport_height ? pass.viewport_height : imageExtent.height;
 
             Logger::debug(std::to_string(scissor.extent.width) + " x " + std::to_string(scissor.extent.height));
-
-            VkViewport viewport;
-            viewport.x        = 0.0f;
-            viewport.y        = 0.0f;
-            viewport.width    = static_cast<float>(scissor.extent.width);
-            viewport.height   = static_cast<float>(scissor.extent.height);
-            viewport.minDepth = 0.0f;
-            viewport.maxDepth = 1.0f;
 
             uint32_t depthAttachmentCount = 0;
 
@@ -520,10 +517,12 @@ namespace vkBasalt
             renderPassCreateInfo.dependencyCount = 1;
             renderPassCreateInfo.pDependencies   = &subpassDependency;
 
-            VkRenderPass renderPass;
-            VkResult     result = pLogicalDevice->vkd.CreateRenderPass(pLogicalDevice->device, &renderPassCreateInfo, nullptr, &renderPass);
+            VkRenderPass renderPass = VK_NULL_HANDLE;
+            result                  = pLogicalDevice->vkd.CreateRenderPass(pLogicalDevice->device, &renderPassCreateInfo, nullptr, &renderPass);
             ASSERT_VULKAN(result);
             renderPasses.push_back(renderPass);
+
+            static const VkClearValue clearValues[9] = {}; // still needed at apply time
 
             VkRenderPassBeginInfo renderPassBeginInfo;
             renderPassBeginInfo.sType           = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
@@ -532,7 +531,6 @@ namespace vkBasalt
             renderPassBeginInfo.framebuffer     = VK_NULL_HANDLE; // changed at apply time
             renderPassBeginInfo.renderArea      = scissor;
             renderPassBeginInfo.clearValueCount = attachmentDescriptions.size();
-            VkClearValue clearValues[9]         = {};
             renderPassBeginInfo.pClearValues    = clearValues;
 
             renderPassBeginInfos.push_back(renderPassBeginInfo);
@@ -557,7 +555,29 @@ namespace vkBasalt
                 switchSamplers.push_back(false);
             }
 
-            // pipeline
+            blendStates.push_back(attachmentBlendStates);
+        }
+
+        graphicsPipelines = createPipelines();
+    }
+
+    std::vector<VkPipeline> ReshadeEffect::createPipelines()
+    {
+        std::vector<VkPipeline> pipelines;
+
+        for (size_t i = 0; i < module.techniques[0].passes.size(); i++)
+        {
+            auto& pass = module.techniques[0].passes[i];
+
+            VkRect2D scissor = renderPassBeginInfos[i].renderArea;
+
+            VkViewport viewport;
+            viewport.x        = 0.0f;
+            viewport.y        = 0.0f;
+            viewport.width    = static_cast<float>(scissor.extent.width);
+            viewport.height   = static_cast<float>(scissor.extent.height);
+            viewport.minDepth = 0.0f;
+            viewport.maxDepth = 1.0f;
 
             // Configure effect
             std::vector<VkSpecializationMapEntry> specMapEntrys;
@@ -575,25 +595,25 @@ namespace vkBasalt
                         switch (opt.type.base)
                         {
                             case reshadefx::type::t_bool:
-                                convertedValue = (int32_t) pConfig->getOption<bool>(opt.name);
+                                convertedValue = (int32_t) pConfig->getOption<bool>(opt.name, opt.initializer_value.as_uint[0]);
                                 specData.resize(offset + sizeof(VkBool32));
                                 std::memcpy(specData.data() + offset, &convertedValue, sizeof(VkBool32));
                                 specMapEntrys.push_back({specId, offset, sizeof(VkBool32)});
                                 break;
                             case reshadefx::type::t_int:
-                                convertedValue = pConfig->getOption<int32_t>(opt.name);
+                                convertedValue = pConfig->getOption<int32_t>(opt.name, opt.initializer_value.as_int[0]);
                                 specData.resize(offset + sizeof(int32_t));
                                 std::memcpy(specData.data() + offset, &convertedValue, sizeof(int32_t));
                                 specMapEntrys.push_back({specId, offset, sizeof(int32_t)});
                                 break;
                             case reshadefx::type::t_uint:
-                                convertedValue = (uint32_t) pConfig->getOption<int32_t>(opt.name);
+                                convertedValue = (uint32_t) pConfig->getOption<int32_t>(opt.name, opt.initializer_value.as_int[0]);
                                 specData.resize(offset + sizeof(uint32_t));
                                 std::memcpy(specData.data() + offset, &convertedValue, sizeof(uint32_t));
                                 specMapEntrys.push_back({specId, offset, sizeof(uint32_t)});
                                 break;
                             case reshadefx::type::t_float:
-                                convertedValue = pConfig->getOption<float>(opt.name);
+                                convertedValue = pConfig->getOption<float>(opt.name, opt.initializer_value.as_float[0]);
                                 specData.resize(offset + sizeof(float));
                                 std::memcpy(specData.data() + offset, &convertedValue, sizeof(float));
                                 specMapEntrys.push_back({specId, offset, sizeof(float)});
@@ -705,8 +725,8 @@ namespace vkBasalt
             colorBlendCreateInfo.flags             = 0;
             colorBlendCreateInfo.logicOpEnable     = VK_FALSE;
             colorBlendCreateInfo.logicOp           = VK_LOGIC_OP_NO_OP;
-            colorBlendCreateInfo.attachmentCount   = attachmentBlendStates.size();
-            colorBlendCreateInfo.pAttachments      = attachmentBlendStates.data();
+            colorBlendCreateInfo.attachmentCount   = blendStates[i].size();
+            colorBlendCreateInfo.pAttachments      = blendStates[i].data();
             colorBlendCreateInfo.blendConstants[0] = 0.0f;
             colorBlendCreateInfo.blendConstants[1] = 0.0f;
             colorBlendCreateInfo.blendConstants[2] = 0.0f;
@@ -755,21 +775,58 @@ namespace vkBasalt
             pipelineCreateInfo.pColorBlendState    = &colorBlendCreateInfo;
             pipelineCreateInfo.pDynamicState       = &dynamicStateCreateInfo;
             pipelineCreateInfo.layout              = pipelineLayout;
-            pipelineCreateInfo.renderPass          = renderPass;
+            pipelineCreateInfo.renderPass          = renderPasses[i];
             pipelineCreateInfo.subpass             = 0;
             pipelineCreateInfo.basePipelineHandle  = VK_NULL_HANDLE;
             pipelineCreateInfo.basePipelineIndex   = -1;
 
-            VkPipeline pipeline;
-            result = pLogicalDevice->vkd.CreateGraphicsPipelines(pLogicalDevice->device, VK_NULL_HANDLE, 1, &pipelineCreateInfo, nullptr, &pipeline);
-            ASSERT_VULKAN(result);
+            VkPipeline pipeline = VK_NULL_HANDLE;
+            VkResult   result =
+                pLogicalDevice->vkd.CreateGraphicsPipelines(pLogicalDevice->device, VK_NULL_HANDLE, 1, &pipelineCreateInfo, nullptr, &pipeline);
+            if (result != VK_SUCCESS)
+            {
+                destroyPipelines(pipelines);
+                throw std::runtime_error("the graphics driver can't create the pipeline for " + pass.ps_entry_point + ": "
+                                         + vkResultToString(result));
+            }
 
-            graphicsPipelines.push_back(pipeline);
+            pipelines.push_back(pipeline);
 
             Logger::debug("vertex   entry: " + pass.vs_entry_point);
             Logger::debug("fragment entry: " + pass.ps_entry_point);
         }
-        Logger::debug("finished creating Reshade effect");
+        return pipelines;
+    }
+
+    bool ReshadeEffect::reloadOptions()
+    {
+        // The options are only used in the pipelines. Without compiling the shader again it doesn't matter if the file changed in the meantime.
+        std::vector<VkPipeline> pipelines;
+        try
+        {
+            pipelines = createPipelines();
+        }
+        catch (const std::exception& e)
+        {
+            Logger::err("failed to apply the changed options of " + effectName + ": " + e.what());
+            return true;
+        }
+        std::swap(pipelines, graphicsPipelines);
+        destroyPipelines(pipelines);
+        return true;
+    }
+
+    void ReshadeEffect::destroyPipelines(const std::vector<VkPipeline>& pipelines)
+    {
+        for (VkPipeline pipeline : pipelines)
+        {
+            pLogicalDevice->vkd.DestroyPipeline(pLogicalDevice->device, pipeline, nullptr);
+        }
+    }
+
+    std::vector<EffectSetting> ReshadeEffect::getSettings(const std::vector<std::string>& pathOptions) const
+    {
+        return getReshadeSettings(module.spec_constants, pathOptions);
     }
 
     void ReshadeEffect::updateEffect()
@@ -926,8 +983,11 @@ namespace vkBasalt
 
         Logger::debug("after the first pipeline barrier");
 
-        pLogicalDevice->vkd.CmdBindDescriptorSets(
-            commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 1, 1, &(inputDescriptorSets[imageIndex]), 0, nullptr);
+        if (!samplers.empty())
+        {
+            pLogicalDevice->vkd.CmdBindDescriptorSets(
+                commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 1, 1, &(inputDescriptorSets[imageIndex]), 0, nullptr);
+        }
         Logger::debug("after binding image sampler");
 
         if (bufferSize)
@@ -955,7 +1015,7 @@ namespace vkBasalt
             pLogicalDevice->vkd.CmdEndRenderPass(commandBuffer);
             Logger::debug("after end renderpass");
 
-            if (switchSamplers[i] && outputWrites > 1)
+            if (switchSamplers[i] && outputWrites > 1 && !samplers.empty())
             {
                 if (backBufferNext)
                 {
@@ -1003,16 +1063,20 @@ namespace vkBasalt
     ReshadeEffect::~ReshadeEffect()
     {
         Logger::debug("destroying ReshadeEffect" + convertToString(this));
-        for (auto& pipeline : graphicsPipelines)
-        {
-            pLogicalDevice->vkd.DestroyPipeline(pLogicalDevice->device, pipeline, nullptr);
-        }
+        destroy();
+    }
 
-        if (bufferSize)
-        {
-            pLogicalDevice->vkd.FreeMemory(pLogicalDevice->device, stagingBufferMemory, nullptr);
-            pLogicalDevice->vkd.DestroyBuffer(pLogicalDevice->device, stagingBuffer, nullptr);
-        }
+    // Also used if only some of the resources were created, the others are null
+    void ReshadeEffect::destroy()
+    {
+        // only checked, there might not even be a device
+        if (inputImages.empty())
+            return;
+
+        destroyPipelines(graphicsPipelines);
+
+        pLogicalDevice->vkd.FreeMemory(pLogicalDevice->device, stagingBufferMemory, nullptr);
+        pLogicalDevice->vkd.DestroyBuffer(pLogicalDevice->device, stagingBuffer, nullptr);
 
         pLogicalDevice->vkd.DestroyPipelineLayout(pLogicalDevice->device, pipelineLayout, nullptr);
         for (auto& renderPass : renderPasses)
@@ -1052,7 +1116,9 @@ namespace vkBasalt
             }
         }
 
-        std::set<VkImageView> imageViewSet;
+        // the textures share some of the image views
+        std::set<VkImageView> imageViewSet(inputImageViewsSRGB.begin(), inputImageViewsSRGB.end());
+        imageViewSet.insert(inputImageViewsUNORM.begin(), inputImageViewsUNORM.end());
 
         for (auto& it : textureImageViewsSRGB)
         {
@@ -1116,10 +1182,14 @@ namespace vkBasalt
         }
     }
 
-    void ReshadeEffect::createReshadeModule()
+    void ReshadeEffect::createReshadeModule(const std::string& shaderFile)
     {
-        std::string tempFile  = "/tmp/vkBasalt.spv";
-        std::string tempFile2 = "/tmp/vkBasalt.spv";
+        if (shaderFile.empty())
+            throw std::runtime_error("there is no built-in effect with this name and no shader file is set for it");
+
+        std::error_code error;
+        if (!std::filesystem::is_regular_file(shaderFile, error))
+            throw std::runtime_error("can't find the shader file " + shaderFile);
 
         reshadefx::preprocessor preprocessor;
         preprocessor.add_macro_definition("__RESHADE__", std::to_string(INT_MAX));
@@ -1131,44 +1201,179 @@ namespace vkBasalt
         preprocessor.add_macro_definition("BUFFER_HEIGHT", std::to_string(imageExtent.height));
         preprocessor.add_macro_definition("BUFFER_RCP_WIDTH", "(1.0 / BUFFER_WIDTH)");
         preprocessor.add_macro_definition("BUFFER_RCP_HEIGHT", "(1.0 / BUFFER_HEIGHT)");
-        preprocessor.add_macro_definition("BUFFER_COLOR_DEPTH", (inputOutputFormatUNORM == VK_FORMAT_A2R10G10B10_UNORM_PACK32) ? "10" : "8");
-        preprocessor.add_include_path(pConfig->getOption<std::string>("reshadeIncludePath"));
-        if (!preprocessor.append_file(pConfig->getOption<std::string>(effectName)))
+        bool is10Bit = inputOutputFormatUNORM == VK_FORMAT_A2R10G10B10_UNORM_PACK32 || inputOutputFormatUNORM == VK_FORMAT_A2B10G10R10_UNORM_PACK32;
+        preprocessor.add_macro_definition("BUFFER_COLOR_DEPTH", is10Bit ? "10" : "8");
+        // the name in newer versions of ReShade
+        preprocessor.add_macro_definition("BUFFER_COLOR_BIT_DEPTH", is10Bit ? "10" : "8");
+        std::string includePath = pConfig->getOption<std::string>("reshadeIncludePath");
+        if (!includePath.empty())
+            preprocessor.add_include_path(includePath);
+
+        bool        success = preprocessor.append_file(shaderFile);
+        std::string errors  = preprocessor.errors();
+        if (errors != "")
+            Logger::warn(errors);
+        if (!success)
         {
-            Logger::err("failed to load shader file: " + pConfig->getOption<std::string>(effectName));
-            Logger::err("Does the filepath exist and does it not include spaces?");
+            std::string firstError = getFirstError(errors, shaderFile);
+            throw std::runtime_error(firstError.empty() ? "can't read the shader file " + shaderFile : firstError);
         }
 
         reshadefx::parser parser;
 
-        std::string errors = preprocessor.errors();
-        if (errors != "")
-        {
-            Logger::err(errors);
-        }
-
         std::unique_ptr<reshadefx::codegen> codegen(reshadefx::create_codegen_spirv(
             true /* vulkan semantics */, true /* debug info */, true /* uniforms to spec constants */, true /*flip vertex shader*/));
-        parser.parse(std::move(preprocessor.output()), codegen.get());
+        success = parser.parse(std::move(preprocessor.output()), codegen.get());
 
         errors = parser.errors();
         if (errors != "")
-        {
-            Logger::err(errors);
-        }
+            Logger::warn(errors);
+        // warnings are fine
+        std::string firstError = getFirstError(errors, shaderFile);
+        if (!success || !firstError.empty())
+            throw std::runtime_error(firstError.empty() ? "the shader can't be compiled" : firstError);
+
         codegen->write_result(module);
+        Logger::debug("compiled the shader");
+    }
 
-        VkShaderModuleCreateInfo shaderCreateInfo;
-        shaderCreateInfo.sType    = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-        shaderCreateInfo.pNext    = nullptr;
-        shaderCreateInfo.flags    = 0;
-        shaderCreateInfo.codeSize = module.spirv.size() * sizeof(uint32_t);
-        shaderCreateInfo.pCode    = module.spirv.data();
+    void ReshadeEffect::checkTechnique()
+    {
+        // TODO support the other techniques, this only uses the first one
+        if (module.techniques.empty())
+            throw std::runtime_error("the shader has no technique");
 
-        VkResult result = pLogicalDevice->vkd.CreateShaderModule(pLogicalDevice->device, &shaderCreateInfo, nullptr, &shaderModule);
-        ASSERT_VULKAN(result);
+        // a SPIR-V module starts with a header of 5 words, followed by all its capabilities
+        for (size_t i = 5; i < module.spirv.size() && (module.spirv[i] & 0xFFFF) == spv::OpCapability; i += 2)
+        {
+            if (module.spirv[i + 1] == spv::CapabilityImageGatherExtended && !pLogicalDevice->supportsImageGatherExtended)
+                throw std::runtime_error("the graphics driver does not support shaderImageGatherExtended");
+        }
 
-        Logger::debug("created reshade shaderModule");
+        VkPhysicalDeviceProperties properties;
+        pLogicalDevice->vki.GetPhysicalDeviceProperties(pLogicalDevice->physicalDevice, &properties);
+
+        uint32_t samplerLimit = std::min(properties.limits.maxPerStageDescriptorSamplers, properties.limits.maxPerStageDescriptorSampledImages);
+        if (module.samplers.size() > samplerLimit)
+            throw std::runtime_error("the shader uses " + std::to_string(module.samplers.size()) + " samplers, the graphics driver only supports "
+                                     + std::to_string(samplerLimit));
+
+        bool drawsToBackBuffer = false;
+        for (auto& pass : module.techniques[0].passes)
+        {
+            auto   begin = std::begin(pass.render_target_names);
+            auto   end   = std::end(pass.render_target_names);
+            size_t count = std::find(begin, end, "") - begin;
+            if (std::find_if(begin + count, end, [](const auto& name) { return name != ""; }) != end)
+                throw std::runtime_error("a pass skips a render target, that is not supported");
+            if (count > properties.limits.maxColorAttachments)
+                throw std::runtime_error("a pass uses more render targets than the graphics driver supports");
+
+            drawsToBackBuffer |= count == 0;
+
+            for (const auto& texture : module.textures)
+            {
+                if (std::find(begin, begin + count, texture.unique_name) != begin + count
+                    && (isBackBufferOrDepth(texture) || getTextureSource(texture)))
+                    throw std::runtime_error("a pass draws to the read-only texture " + texture.unique_name.substr(3));
+            }
+        }
+        if (!drawsToBackBuffer)
+            throw std::runtime_error(module.techniques.size() > 1 ? "the shader needs more than one technique, that is not supported"
+                                                                  : "the shader doesn't draw to the screen");
+    }
+
+    void ReshadeEffect::checkTextures()
+    {
+        VkPhysicalDeviceProperties properties;
+        pLogicalDevice->vki.GetPhysicalDeviceProperties(pLogicalDevice->physicalDevice, &properties);
+
+        for (auto& texture : module.textures)
+        {
+            if (isBackBufferOrDepth(texture))
+                continue;
+
+            std::string        name   = "the texture " + texture.unique_name.substr(3);
+            const std::string* source = getTextureSource(texture);
+
+            uint32_t limit = properties.limits.maxImageDimension2D;
+            if (texture.width == 0 || texture.height == 0 || texture.width > limit || texture.height > limit)
+                throw std::runtime_error(name + " has the unsupported size " + std::to_string(texture.width) + "x" + std::to_string(texture.height));
+
+            uint32_t maxLevels = 1;
+            while (std::max(texture.width, texture.height) >> maxLevels)
+            {
+                maxLevels++;
+            }
+            texture.levels = std::clamp(texture.levels, 1u, maxLevels);
+
+            VkFormat             format   = convertReshadeFormat(texture.format);
+            VkFormatFeatureFlags features = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+            if (!source)
+                features |= VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT;
+            if (format == VK_FORMAT_UNDEFINED || getSupportedFormat(pLogicalDevice, {format}, features) == VK_FORMAT_UNDEFINED)
+                throw std::runtime_error(name + " has an unsupported format");
+
+            if (source)
+                texturePixels[texture.unique_name] = loadTexture(*source, texture, format);
+        }
+    }
+
+    std::vector<unsigned char> ReshadeEffect::loadTexture(const std::string& fileName, const reshadefx::texture_info& texture, VkFormat format)
+    {
+        int desiredChannels;
+        switch (format)
+        {
+            case VK_FORMAT_R8_UNORM: desiredChannels = STBI_grey; break;
+            case VK_FORMAT_R8G8_UNORM:
+                desiredChannels = STBI_rgb_alpha; // TODO why doesn't STBI_grey_alpha work?
+                break;
+            case VK_FORMAT_R8G8B8A8_UNORM: desiredChannels = STBI_rgb_alpha; break;
+            default: throw std::runtime_error("the format of the texture " + texture.unique_name.substr(3) + " isn't supported for image files");
+        }
+
+        std::string     filePath = pConfig->getOption<std::string>("reshadeTexturePath") + "/" + fileName;
+        std::error_code error;
+        FILE*           file = std::filesystem::is_regular_file(filePath, error) ? fopen(filePath.c_str(), "rb") : nullptr;
+        if (file == nullptr)
+        {
+            Logger::warn("couldn't open texture: " + filePath);
+            throw std::runtime_error("can't find the texture " + fileName);
+        }
+
+        int      width    = 0;
+        int      height   = 0;
+        int      channels = 0;
+        stbi_uc* pData    = stbi_dds_test_file(file) ? stbi_dds_load_from_file(file, &width, &height, &channels, desiredChannels)
+                                                     : stbi_load_from_file(file, &width, &height, &channels, desiredChannels);
+        fclose(file);
+        std::unique_ptr<stbi_uc, void (*)(void*)> pixels(pData, stbi_image_free);
+        if (!pixels || width <= 0 || height <= 0)
+            throw std::runtime_error("the texture " + fileName + " is damaged or has an unsupported type");
+
+        // change RGBA to RG
+        if (format == VK_FORMAT_R8G8_UNORM)
+        {
+            size_t size = size_t(width) * height * 4;
+            for (size_t source = 0, target = 0; source < size; source += 4, target += 2)
+            {
+                pData[target]     = pData[source];
+                pData[target + 1] = pData[source + 1];
+            }
+            desiredChannels = 2;
+        }
+
+        size_t size = size_t(texture.width) * texture.height * desiredChannels;
+        if (size > INT_MAX)
+            throw std::runtime_error("the texture " + texture.unique_name.substr(3) + " is too big");
+
+        if (static_cast<uint32_t>(width) == texture.width && static_cast<uint32_t>(height) == texture.height)
+            return std::vector<unsigned char>(pData, pData + size);
+
+        std::vector<unsigned char> resizedPixels(size);
+        if (!stbir_resize_uint8(pData, width, height, 0, resizedPixels.data(), texture.width, texture.height, 0, desiredChannels))
+            throw std::runtime_error("can't resize the texture " + fileName);
+        return resizedPixels;
     }
 
     VkFormat ReshadeEffect::convertReshadeFormat(reshadefx::texture_format texFormat)
@@ -1186,7 +1391,7 @@ namespace vkBasalt
             case reshadefx::texture_format::rgba16: return VK_FORMAT_R16G16B16A16_UNORM;
             case reshadefx::texture_format::rgba16f: return VK_FORMAT_R16G16B16A16_SFLOAT;
             case reshadefx::texture_format::rgba32f: return VK_FORMAT_R32G32B32A32_SFLOAT;
-            case reshadefx::texture_format::rgb10a2: return VK_FORMAT_A2R10G10B10_UNORM_PACK32;
+            case reshadefx::texture_format::rgb10a2: return VK_FORMAT_A2B10G10R10_UNORM_PACK32;
             default: return VK_FORMAT_UNDEFINED;
         }
     }

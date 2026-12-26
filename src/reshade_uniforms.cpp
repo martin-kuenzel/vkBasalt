@@ -11,13 +11,28 @@
 
 namespace vkBasalt
 {
+    // The source annotation is optional, uniforms without one keep their value
+    static std::string getUniformSource(const reshadefx::uniform_info& uniform)
+    {
+        auto source = std::find_if(uniform.annotations.begin(), uniform.annotations.end(), [](const auto& a) { return a.name == "source"; });
+        return source != uniform.annotations.end() ? source->value.string_data : "";
+    }
+
+    // The number of bytes that are written for a source
+    static uint32_t getSourceSize(const std::string& source)
+    {
+        if (source == "date")
+            return sizeof(float) * 4;
+        if (source == "pingpong" || source == "mousepoint" || source == "mousedelta")
+            return sizeof(float) * 2;
+        return sizeof(float);
+    }
+
     void enumerateReshadeUniforms(reshadefx::module module)
     {
         for (auto& uniform : module.uniforms)
         {
-            auto source = std::find_if(uniform.annotations.begin(), uniform.annotations.end(), [](const auto& a) {
-                              return a.name == "source";
-                          })->value.string_data;
+            auto source = getUniformSource(uniform);
             Logger::debug(source);
             Logger::debug("size: " + std::to_string(uniform.size));
             Logger::debug("offset: " + std::to_string(uniform.offset));
@@ -29,9 +44,12 @@ namespace vkBasalt
         std::vector<std::shared_ptr<ReshadeUniform>> uniforms;
         for (auto& uniform : module.uniforms)
         {
-            auto source = std::find_if(uniform.annotations.begin(), uniform.annotations.end(), [](const auto& a) {
-                              return a.name == "source";
-                          })->value.string_data;
+            auto source = getUniformSource(uniform);
+            if (uniform.size < getSourceSize(source))
+            {
+                Logger::warn("the type of the uniform " + uniform.name + " is too small for its source " + source);
+                continue;
+            }
             if (source == "frametime")
             {
                 uniforms.push_back(std::shared_ptr<ReshadeUniform>(new FrameTimeUniform(uniform)));
@@ -274,7 +292,9 @@ namespace vkBasalt
     }
     void RandomUniform::update(void* mapedBuffer)
     {
-        int32_t value = min + (std::rand() % (max - min + 1));
+        // calculated with 64 bits because the range might not fit into an int
+        int64_t range = std::max<int64_t>(int64_t(max) - min + 1, 1);
+        int32_t value = int32_t(min + std::rand() % range);
         std::memcpy((uint8_t*) mapedBuffer + offset, &(value), sizeof(int32_t));
     }
     RandomUniform::~RandomUniform()

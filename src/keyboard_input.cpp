@@ -28,4 +28,22 @@ namespace vkBasalt
 #endif
         return false;
     }
+
+    KeyPress::KeyPress(const std::string& key) : keySymbol(convertToKeySym(key))
+    {
+    }
+
+    bool KeyPress::isValid() const
+    {
+        return keySymbol != 0;
+    }
+
+    bool KeyPress::isNewPress()
+    {
+        if (!isValid())
+            return false;
+        bool wasPressed = pressed;
+        pressed         = isKeyPressed(keySymbol);
+        return pressed && !wasPressed;
+    }
 } // namespace vkBasalt

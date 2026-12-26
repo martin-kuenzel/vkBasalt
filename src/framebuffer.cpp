@@ -26,6 +26,13 @@ namespace vkBasalt
             framebufferCreateInfo.layers          = 1;
 
             VkResult result = pLogicalDevice->vkd.CreateFramebuffer(pLogicalDevice->device, &framebufferCreateInfo, nullptr, &(framebuffers[i]));
+            if (result != VK_SUCCESS)
+            {
+                for (uint32_t j = 0; j < i; j++)
+                {
+                    pLogicalDevice->vkd.DestroyFramebuffer(pLogicalDevice->device, framebuffers[j], nullptr);
+                }
+            }
             ASSERT_VULKAN(result);
             perFrameImageViews.clear();
         }
