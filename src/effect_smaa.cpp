@@ -69,8 +69,7 @@ namespace vkBasalt
                                    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                                    searchMemory)[0];
 
-        if (!edgeImages[0] || !areaImage || !searchImage
-            || !uploadToImage(pLogicalDevice, areaImage, areaImageExtent, AREATEX_SIZE, areaTexBytes)
+        if (!edgeImages[0] || !areaImage || !searchImage || !uploadToImage(pLogicalDevice, areaImage, areaImageExtent, AREATEX_SIZE, areaTexBytes)
             || !uploadToImage(pLogicalDevice, searchImage, searchImageExtent, SEARCHTEX_SIZE, searchTexBytes))
             throw std::runtime_error("there is not enough graphics memory");
 

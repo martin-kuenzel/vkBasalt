@@ -786,7 +786,8 @@ namespace vkBasalt
             if (result != VK_SUCCESS)
             {
                 destroyPipelines(pipelines);
-                throw std::runtime_error("the graphics driver can't create the pipeline for " + pass.ps_entry_point + ": " + vkResultToString(result));
+                throw std::runtime_error("the graphics driver can't create the pipeline for " + pass.ps_entry_point + ": "
+                                         + vkResultToString(result));
             }
 
             pipelines.push_back(pipeline);

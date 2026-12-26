@@ -137,12 +137,8 @@ namespace vkBasalt
         }
     } // namespace
 
-    Overlay::Overlay(LogicalDevice*       pLogicalDevice,
-                     VkFormat             viewFormat,
-                     VkExtent2D           imageExtent,
-                     std::vector<VkImage> images,
-                     uint32_t             window,
-                     bool                 blockInput) :
+    Overlay::Overlay(
+        LogicalDevice* pLogicalDevice, VkFormat viewFormat, VkExtent2D imageExtent, std::vector<VkImage> images, uint32_t window, bool blockInput) :
         imageExtent(imageExtent), window(window), blockInput(blockInput)
     {
         pContext = ImGui::CreateContext();

@@ -65,7 +65,7 @@ namespace vkBasalt
     std::unordered_map<void*, uint32_t>                                   instanceVersionMap;
     std::unordered_map<void*, std::shared_ptr<LogicalDevice>>             deviceMap;
     std::unordered_map<VkSurfaceKHR, uint32_t>                            surfaceWindowMap; // X11 windows
-    // Never destroyed, because the effects can't be destroyed anymore if the application exits without destroying its swapchains
+    // Never destroyed: if the application exits without destroying its swapchains, the driver could already be gone
     auto& swapchainMap = *new std::unordered_map<VkSwapchainKHR, std::shared_ptr<LogicalSwapchain>>();
 
     std::mutex globalLock;
@@ -644,8 +644,8 @@ namespace vkBasalt
     // The create infos are opaque here, because the X11 headers conflict with the rest of the code
     using PFN_createX11Surface = VkResult(VKAPI_PTR*)(VkInstance, const void*, const VkAllocationCallbacks*, VkSurfaceKHR*);
 
-    VkResult createX11Surface(const char*                  function,
-                              uint32_t                     (*getWindow)(const void*),
+    VkResult createX11Surface(const char* function,
+                              uint32_t (*getWindow)(const void*),
                               VkInstance                   instance,
                               const void*                  pCreateInfo,
                               const VkAllocationCallbacks* pAllocator,
@@ -1108,8 +1108,8 @@ namespace vkBasalt
     // globalLock has to be held, assumes that everything is supported if that is unknown
     bool supportsSurfaceUsage(const LogicalDevice* pLogicalDevice, VkSurfaceKHR surface, VkImageUsageFlags usage)
     {
-        auto getCapabilities = findNextInstanceFunction<PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR>(
-            pLogicalDevice->instance, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
+        auto getCapabilities = findNextInstanceFunction<PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR>(pLogicalDevice->instance,
+                                                                                                       "vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
 
         VkSurfaceCapabilitiesKHR capabilities;
         return !getCapabilities || getCapabilities(pLogicalDevice->physicalDevice, surface, &capabilities) != VK_SUCCESS
@@ -1222,9 +1222,7 @@ namespace vkBasalt
                 });
             }
 
-            auto isUsageSupported = [&](VkImageUsageFlags usage) {
-                return supportsSurfaceUsage(pLogicalDevice.get(), pCreateInfo->surface, usage);
-            };
+            auto isUsageSupported = [&](VkImageUsageFlags usage) { return supportsSurfaceUsage(pLogicalDevice.get(), pCreateInfo->surface, usage); };
 
             // copies write to the swapchain images and the overlay is drawn on them
             const VkImageUsageFlags transferUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
@@ -1350,8 +1348,7 @@ namespace vkBasalt
 
             for (size_t i = 0; i < configuredCount; i++)
             {
-                pLogicalSwapchain->bypasses.push_back(
-                    createTransfer(getChainImages(pLogicalSwapchain, i), getChainImages(pLogicalSwapchain, i + 1)));
+                pLogicalSwapchain->bypasses.push_back(createTransfer(getChainImages(pLogicalSwapchain, i), getChainImages(pLogicalSwapchain, i + 1)));
                 loadEffect(pLogicalDevice, pLogicalSwapchain, i, true);
             }
             if (!pLogicalSwapchain->mutableFormat)
@@ -1619,9 +1616,9 @@ namespace vkBasalt
             VkSubmitInfo submitInfo;
             submitInfo.sType              = VK_STRUCTURE_TYPE_SUBMIT_INFO;
             submitInfo.pNext              = nullptr;
-            submitInfo.waitSemaphoreCount = isFirst ? pPresentInfo->waitSemaphoreCount : 0;
-            submitInfo.pWaitSemaphores    = isFirst ? pPresentInfo->pWaitSemaphores : nullptr;
-            submitInfo.pWaitDstStageMask  = isFirst ? waitStages.data() : nullptr;
+            submitInfo.waitSemaphoreCount   = isFirst ? pPresentInfo->waitSemaphoreCount : 0;
+            submitInfo.pWaitSemaphores      = isFirst ? pPresentInfo->pWaitSemaphores : nullptr;
+            submitInfo.pWaitDstStageMask    = isFirst ? waitStages.data() : nullptr;
             submitInfo.commandBufferCount   = overlayCommandBuffer ? 2 : 1;
             submitInfo.pCommandBuffers      = commandBuffers;
             submitInfo.signalSemaphoreCount = 1;

@@ -31,8 +31,7 @@ namespace vkBasalt
     {
         if (commandBuffers.empty())
             return;
-        pLogicalDevice->vkd.FreeCommandBuffers(
-            pLogicalDevice->device, pLogicalDevice->commandPool, commandBuffers.size(), commandBuffers.data());
+        pLogicalDevice->vkd.FreeCommandBuffers(pLogicalDevice->device, pLogicalDevice->commandPool, commandBuffers.size(), commandBuffers.data());
         commandBuffers.clear();
     }
 
