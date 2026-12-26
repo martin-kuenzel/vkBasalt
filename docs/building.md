@@ -10,7 +10,7 @@ The packages of the distros, like `vkbasalt` of Debian, Ubuntu and the AUR, are 
 - [Building](#building): [for one user](#for-one-user), [for the whole system](#for-the-whole-system), [32 bit](#32-bit)
 - [Checking the installation](#checking-the-installation)
 - [Meson options](#meson-options)
-- [Unit tests](#unit-tests)
+- [Unit tests](#unit-tests) and [integration tests](#integration-tests)
 - [Updating](#updating) and [uninstalling](#uninstalling)
 - [Common errors](#common-errors)
 
@@ -211,6 +211,7 @@ The architecture of a library is shown by `file`, e.g. `file ~/.local/lib/*/vkba
 | `-Dwith_so` | `true` | build and install the library, also builds the tests |
 | `-Dwith_json` | `true` | install the JSON file |
 | `-Dwith_tools` | `true` | build and install [vkbasalt-shader-check](shader-check.md) to `PREFIX/bin`, only if `with_so` is on as well |
+| `-Dwith_integration_tests` | `false` | also build the [integration tests](#integration-tests), needs `with_so` and `with_json` |
 | `-Dappend_libdir_vkbasalt` | `false` | install the library to `LIBDIR/vkbasalt` and write its full path to the JSON file. The path is `PREFIX/$LIB/vkbasalt`, the linker replaces `$LIB` with the directory of the architecture. So `--libdir` has to be that directory: `lib/x86_64-linux-gnu` and `lib/i386-linux-gnu` on Ubuntu and Debian, `lib` and `lib32` on Arch. |
 | `--buildtype` | `debug` | use `release`, the default is slower |
 | `--prefix` | `/usr/local` | |
@@ -227,6 +228,23 @@ meson test -C builddir --print-errorlogs
 ```
 
 They need neither a GPU nor X11. The one of `vkbasalt-shader-check` uses Python, which is there because Meson needs it too.
+
+### Integration tests
+
+They run a small Vulkan program with vkBasalt, compare the presented images and let Vulkan calls fail. A problem with vkBasalt must never affect the program, and has to be shown to the user.
+
+```
+meson configure builddir -Dwith_integration_tests=true
+meson test -C builddir --print-errorlogs --suite integration
+```
+
+They only use lavapipe, the software driver of Mesa, and neither your config files nor your desktop. Tests are skipped if something they need is missing. On Ubuntu and Debian:
+
+```
+sudo apt install mesa-vulkan-drivers vulkan-validationlayers xvfb libxtst6
+```
+
+`python3 tests/run.py --list` shows all of them. The descriptions of the cases are in the same file.
 
 ## Updating
 

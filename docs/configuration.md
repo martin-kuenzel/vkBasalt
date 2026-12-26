@@ -430,6 +430,7 @@ Problems never affect the program. Effects that don't work are skipped, and if n
 The user is told about it: the problem is logged as an error, and shown as a desktop notification that contains the name of the program.
 
 - Every problem is only shown once per process. After three of them there is one more notification that points to the log, which contains all problems.
+- Effects that are turned off don't cause notifications. For changes in the overlay, the reason is only shown there and in the log.
 - They need a session bus with a notification service, which every common desktop has, and the program `notify-send` (libnotify) or `gdbus` (GLib) in `PATH`. If something is missing, the problems are only logged.
 - In sandboxes and containers, like the ones of Flatpak and Steam, one of these programs and the session bus have to be available inside.
 - `VKBASALT_NOTIFY=0` turns them off, the log stays the same.
