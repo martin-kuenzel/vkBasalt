@@ -88,11 +88,13 @@ namespace vkBasalt
         return {getFakeImages(index), useSwapchainImages ? pLogicalSwapchain->images : getFakeImages(index + 1)};
     }
 
+    // Returns nullptr and sets the error to a message for the user if the effect can't be used
     std::shared_ptr<Effect> createEffect(LogicalDevice*              pLogicalDevice,
                                          LogicalSwapchain*           pLogicalSwapchain,
                                          const std::string&          name,
                                          const std::vector<VkImage>& firstImages,
-                                         const std::vector<VkImage>& secondImages)
+                                         const std::vector<VkImage>& secondImages,
+                                         std::string&                error)
     {
         VkFormat   format      = pLogicalSwapchain->format;
         VkFormat   unormFormat = convertToUNORM(format);
@@ -100,19 +102,29 @@ namespace vkBasalt
         VkExtent2D imageExtent = pLogicalSwapchain->imageExtent;
 
         Logger::debug("creating effect " + name);
-        if (name == "fxaa")
-            return std::make_shared<FxaaEffect>(pLogicalDevice, srgbFormat, imageExtent, firstImages, secondImages, pConfig.get());
-        if (name == "cas")
-            return std::make_shared<CasEffect>(pLogicalDevice, unormFormat, imageExtent, firstImages, secondImages, pConfig.get());
-        if (name == "deband")
-            return std::make_shared<DebandEffect>(pLogicalDevice, unormFormat, imageExtent, firstImages, secondImages, pConfig.get());
-        if (name == "smaa")
-            return std::make_shared<SmaaEffect>(pLogicalDevice, unormFormat, imageExtent, firstImages, secondImages, pConfig.get());
-        if (name == "lut")
-            return std::make_shared<LutEffect>(pLogicalDevice, unormFormat, imageExtent, firstImages, secondImages, pConfig.get());
-        if (name == "dls")
-            return std::make_shared<DlsEffect>(pLogicalDevice, unormFormat, imageExtent, firstImages, secondImages, pConfig.get());
-        return std::make_shared<ReshadeEffect>(pLogicalDevice, format, imageExtent, firstImages, secondImages, pConfig.get(), name);
+        try
+        {
+            if (name == "fxaa")
+                return std::make_shared<FxaaEffect>(pLogicalDevice, srgbFormat, imageExtent, firstImages, secondImages, pConfig.get());
+            if (name == "cas")
+                return std::make_shared<CasEffect>(pLogicalDevice, unormFormat, imageExtent, firstImages, secondImages, pConfig.get());
+            if (name == "deband")
+                return std::make_shared<DebandEffect>(pLogicalDevice, unormFormat, imageExtent, firstImages, secondImages, pConfig.get());
+            if (name == "smaa")
+                return std::make_shared<SmaaEffect>(pLogicalDevice, unormFormat, imageExtent, firstImages, secondImages, pConfig.get());
+            if (name == "lut")
+                return std::make_shared<LutEffect>(pLogicalDevice, unormFormat, imageExtent, firstImages, secondImages, pConfig.get());
+            if (name == "dls")
+                return std::make_shared<DlsEffect>(pLogicalDevice, unormFormat, imageExtent, firstImages, secondImages, pConfig.get());
+            return std::make_shared<ReshadeEffect>(
+                pLogicalDevice, format, imageExtent, firstImages, secondImages, pConfig.get(), name, pConfig->getOption<std::string>(name));
+        }
+        catch (const std::exception& e)
+        {
+            error = e.what();
+            Logger::err("failed to create the effect " + name + ": " + error);
+            return nullptr;
+        }
     }
 
     // the effects of the swapchain, with the ones that are turned off replaced by their bypass
@@ -168,7 +180,17 @@ namespace vkBasalt
                 continue;
             size_t effectCount               = pLogicalSwapchain->effectSettings.size();
             auto [firstImages, secondImages] = getEffectImages(pLogicalDevice, pLogicalSwapchain, i, effectCount);
-            pLogicalSwapchain->effects[i] = createEffect(pLogicalDevice, pLogicalSwapchain, getEffectState().getName(i), firstImages, secondImages);
+
+            std::string             error;
+            std::shared_ptr<Effect> pEffect =
+                createEffect(pLogicalDevice, pLogicalSwapchain, getEffectState().getName(i), firstImages, secondImages, error);
+            if (!pEffect)
+            {
+                pEffect = pLogicalSwapchain->bypasses[i];
+                pLogicalSwapchain->effectSettings[i].clear();
+                pLogicalSwapchain->appliedSettings[i].clear();
+            }
+            pLogicalSwapchain->effects[i] = pEffect;
         }
 
         bool hasDepth = pLogicalDevice->depthImageViews.size();
@@ -588,10 +610,18 @@ namespace vkBasalt
             auto [firstImages, secondImages] = getEffectImages(pLogicalDevice, pLogicalSwapchain, i, effectStrings.size());
             pLogicalSwapchain->bypasses.push_back(std::shared_ptr<Effect>(new TransferEffect(
                 pLogicalDevice, pLogicalSwapchain->format, pLogicalSwapchain->imageExtent, firstImages, secondImages, pConfig.get())));
-            pLogicalSwapchain->effects.push_back(createEffect(pLogicalDevice, pLogicalSwapchain, effectStrings[i], firstImages, secondImages));
 
-            auto pReshadeEffect = std::dynamic_pointer_cast<ReshadeEffect>(pLogicalSwapchain->effects.back());
-            pLogicalSwapchain->effectSettings.push_back(pReshadeEffect ? pReshadeEffect->getSettings() : getBuiltinSettings(effectStrings[i]));
+            // an effect that doesn't work is passed through and has no settings
+            std::string                error;
+            std::shared_ptr<Effect>    pEffect = createEffect(pLogicalDevice, pLogicalSwapchain, effectStrings[i], firstImages, secondImages, error);
+            std::vector<EffectSetting> settings;
+            if (auto pReshadeEffect = std::dynamic_pointer_cast<ReshadeEffect>(pEffect))
+                settings = pReshadeEffect->getSettings();
+            else if (pEffect)
+                settings = getBuiltinSettings(effectStrings[i]);
+
+            pLogicalSwapchain->effects.push_back(pEffect ? pEffect : pLogicalSwapchain->bypasses[i]);
+            pLogicalSwapchain->effectSettings.push_back(settings);
             pLogicalSwapchain->appliedSettings.push_back(getSettingValues(pLogicalSwapchain->effectSettings.back(), *pConfig));
         }
         pLogicalSwapchain->settingsThrottle.setApplied(pConfig->getRevision());
