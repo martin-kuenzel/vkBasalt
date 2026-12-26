@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [dev, main, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  ubuntu:
+    name: Ubuntu 24.04, unity ${{ matrix.unity }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        unity: ["off", "on"]
+    env:
+      CC: gcc
+      CXX: g++
+      UNITY: ${{ matrix.unity }}
+    steps:
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends g++ glslang-tools libvulkan-dev libx11-dev libxcb1-dev meson ninja-build pkg-config spirv-headers
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          meson setup --buildtype=release --unity "$UNITY" builddir
+          ninja -C builddir
+      - name: Test
+        run: meson test -C builddir --print-errorlogs
+
+  # the other distros of the build instructions
+  distro:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Debian stable
+            image: debian:stable
+            install: >-
+              apt-get update &&
+              apt-get install -y --no-install-recommends ca-certificates git g++ glslang-tools libvulkan-dev
+              libx11-dev libxcb1-dev meson ninja-build pkg-config spirv-headers
+          - name: Arch Linux
+            image: archlinux:latest
+            install: >-
+              pacman -Syu --noconfirm --needed base-devel git glslang libx11 libxcb meson ninja spirv-headers
+              vulkan-headers
+    container: ${{ matrix.image }}
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Install dependencies
+        run: ${{ matrix.install }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          meson setup --buildtype=release builddir
+          ninja -C builddir
+      - name: Test
+        run: meson test -C builddir --print-errorlogs
