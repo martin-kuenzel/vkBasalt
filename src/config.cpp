@@ -10,6 +10,9 @@
 #include <sstream>
 #include <system_error>
 
+#include "logger.hpp"
+#include "notifier.hpp"
+
 namespace vkBasalt
 {
     namespace
@@ -30,6 +33,12 @@ namespace vkBasalt
 
             std::error_code error;
             return std::filesystem::absolute(directory + "/vkBasalt/vkBasalt.conf", error).string();
+        }
+
+        // The path of a shader can have the same name as one of its variables, see EffectCatalog
+        bool isPath(const std::string& value)
+        {
+            return value.find('/') != std::string::npos || value.ends_with(".fx");
         }
     } // namespace
 
@@ -62,20 +71,30 @@ namespace vkBasalt
         for (size_t i = 0; i < configPath.size(); i++)
         {
             const std::string& cFile = configPath[i];
-            std::ifstream      configFile(cFile);
-            if (!configFile.good())
+            if (cFile.empty())
                 continue;
+
+            // directories can be opened, but the first read fails
+            std::error_code error;
+            std::ifstream   configFile(cFile);
+            if (configFile.is_open())
+                configFile.peek();
+            if (!configFile.is_open() || configFile.bad())
+            {
+                if (cFile == customConfigFile || std::filesystem::exists(cFile, error))
+                    reportProblem("could not read the config file \"" + cFile + "\"");
+                continue;
+            }
 
             Logger::info("config file: " + cFile);
             // the game might change its working directory
-            std::error_code error;
             location.fileName          = std::filesystem::absolute(cFile, error).string();
             location.overridesUserFile = i <= userXdgConfigIndex;
             readConfigFile(configFile);
             return;
         }
 
-        Logger::err("no good config file");
+        Logger::info("no config file found, using the defaults");
     }
 
     Config::Config(const Config& other)
@@ -83,6 +102,7 @@ namespace vkBasalt
         std::lock_guard<std::mutex> lock(other.mutex);
         this->options        = other.options;
         this->changedOptions = other.changedOptions;
+        this->savedOptions   = other.savedOptions;
         this->location       = other.location;
         this->revision       = other.revision;
     }
@@ -139,10 +159,10 @@ namespace vkBasalt
         SaveResult result;
         try
         {
-            std::map<std::string, std::string> savedOptions = getChangedOptions();
-            savedOptions.insert(additionalOptions.begin(), additionalOptions.end());
+            std::map<std::string, std::string> newOptions = getChangedOptions();
+            newOptions.insert(additionalOptions.begin(), additionalOptions.end());
 
-            result.fileName = saveConfigFile(location, savedOptions);
+            result.fileName = saveConfigFile(location, newOptions);
             Logger::info("saved the config file: " + result.fileName);
 
             std::lock_guard<std::mutex> lock(mutex);
@@ -152,8 +172,9 @@ namespace vkBasalt
                 location.fileName          = result.fileName;
                 location.overridesUserFile = true;
             }
-            for (const auto& [option, value] : savedOptions)
+            for (const auto& [option, value] : newOptions)
             {
+                savedOptions.insert(option);
                 changedOptions.erase(option);
                 if (value.empty())
                     options.erase(option);
@@ -201,6 +222,24 @@ namespace vkBasalt
         return std::nullopt;
     }
 
+    void Config::reportInvalidValue(const std::string& option, const std::string& value, const std::string& expected) const
+    {
+        std::string message =
+            "invalid value \"" + value + "\" for the option " + option + ", it has to be " + expected + ". Using the default instead.";
+
+        // The user can only correct what is in the config file. The overlay sets valid values, but they
+        // are invalid for another shader if it has a variable with the same name and a different type.
+        bool isFromFile;
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            isFromFile = !changedOptions.contains(option) && !savedOptions.contains(option);
+        }
+        if (isFromFile && !isPath(value))
+            reportProblem(message);
+        else
+            Logger::warn(message);
+    }
+
     void Config::readConfigFile(std::ifstream& stream)
     {
         std::string line;
@@ -235,7 +274,7 @@ namespace vkBasalt
             }
             catch (...)
             {
-                Logger::warn("invalid int32_t value for: " + option);
+                reportInvalidValue(option, *found, "an integer");
             }
         }
     }
@@ -256,7 +295,7 @@ namespace vkBasalt
             ss >> rest;
             if (failed || (!rest.empty() && rest != "f"))
             {
-                Logger::warn("invalid float value for: " + option);
+                reportInvalidValue(option, *found, "a number");
             }
             else
             {
@@ -279,7 +318,7 @@ namespace vkBasalt
             }
             else
             {
-                Logger::warn("invalid bool value for: " + option);
+                reportInvalidValue(option, *found, "true or false");
             }
         }
     }

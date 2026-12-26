@@ -47,6 +47,8 @@ namespace vkBasalt
         // The logger reads its environment variables when it is created, so this has to be done before that.
         // The reason for a failure is part of the result, so by default only the errors of Vulkan are interesting.
         [[maybe_unused]] const int defaultLogLevel = setenv("VKBASALT_LOG_LEVEL", "error", 0);
+        // The terminal is enough for a command line tool
+        [[maybe_unused]] const int noNotifications = setenv("VKBASALT_NOTIFY", "0", 1);
     } // namespace
 
     Logger Logger::s_instance;
@@ -993,13 +995,14 @@ namespace vkBasalt
 
 int main(int argc, char** argv)
 {
-    // an installed vkBasalt must not be loaded as well, and the config of the user must not change the result
+    // an installed vkBasalt is loaded by every Vulkan program without this, and the config of the user must not change the result
     setenv("DISABLE_VKBASALT", "1", 1);
-    unsetenv("ENABLE_VKBASALT");
     setenv("VKBASALT_CONFIG_FILE", "/dev/null", 1);
 
     vkBasalt::Options options = vkBasalt::parseOptions(argc, argv);
     vkBasalt::handleSignals([](int signal) { vkBasalt::receivedSignal = signal; });
+    // Writes nothing, but opens the log file. All child processes have to share it, otherwise each of them would start it again.
+    vkBasalt::Logger::err("");
     try
     {
         return vkBasalt::checkShaders(options);

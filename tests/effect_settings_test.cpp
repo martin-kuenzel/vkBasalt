@@ -216,6 +216,9 @@ static void testThrottle()
 
 int main()
 {
+    // there are invalid values on purpose
+    setenv("VKBASALT_NOTIFY", "0", 1);
+
     testConfig();
     testBuiltinSettings();
     testReshadeSettings();
