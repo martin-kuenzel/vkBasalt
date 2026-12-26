@@ -114,6 +114,14 @@ namespace vkBasalt
             revision++;
     }
 
+    std::map<std::string, std::string> Config::getOptions() const
+    {
+        std::lock_guard<std::mutex>        lock(mutex);
+        std::map<std::string, std::string> result = changedOptions;
+        result.insert(options.begin(), options.end());
+        return result;
+    }
+
     std::map<std::string, std::string> Config::getChangedOptions() const
     {
         std::lock_guard<std::mutex> lock(mutex);
