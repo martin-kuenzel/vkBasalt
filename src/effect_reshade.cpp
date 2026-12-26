@@ -106,9 +106,7 @@ namespace vkBasalt
         inputOutputFormatSRGB  = convertToSRGB(format);
 
         // most problems are found here, before anything is created
-        createReshadeModule(shaderFile);
-        checkTechnique();
-        checkTextures();
+        loadShader(shaderFile);
 
         // the destructor isn't called if the constructor fails
         try
@@ -121,6 +119,24 @@ namespace vkBasalt
             throw;
         }
         Logger::debug("finished creating Reshade effect");
+    }
+
+    void ReshadeEffect::checkShader(LogicalDevice* pLogicalDevice, VkFormat format, VkExtent2D imageExtent, Config* pConfig, std::string shaderFile)
+    {
+        ReshadeEffect effect;
+        effect.pLogicalDevice         = pLogicalDevice;
+        effect.imageExtent            = imageExtent;
+        effect.pConfig                = pConfig;
+        effect.inputOutputFormatUNORM = convertToUNORM(format);
+        effect.inputOutputFormatSRGB  = convertToSRGB(format);
+        effect.loadShader(shaderFile);
+    }
+
+    void ReshadeEffect::loadShader(const std::string& shaderFile)
+    {
+        createReshadeModule(shaderFile);
+        checkTechnique();
+        checkTextures();
     }
 
     void ReshadeEffect::createResources(VkFormat format)
@@ -1075,6 +1091,10 @@ namespace vkBasalt
     // Also used if only some of the resources were created, the others are null
     void ReshadeEffect::destroy()
     {
+        // only checked, there might not even be a device
+        if (inputImages.empty())
+            return;
+
         destroyPipelines(graphicsPipelines);
 
         pLogicalDevice->vkd.FreeMemory(pLogicalDevice->device, stagingBufferMemory, nullptr);

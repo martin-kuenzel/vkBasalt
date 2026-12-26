@@ -35,6 +35,11 @@ namespace vkBasalt
                       Config*              pConfig,
                       std::string          effectName,
                       std::string          shaderFile);
+
+        // Does the checks of the constructor that need no graphics driver, and throws the same exceptions.
+        // Only the properties and formats of the physical device are used.
+        static void checkShader(LogicalDevice* pLogicalDevice, VkFormat format, VkExtent2D imageExtent, Config* pConfig, std::string shaderFile);
+
         void virtual applyEffect(uint32_t imageIndex, VkCommandBuffer commandBuffer) override;
         void virtual updateEffect() override;
         void virtual useDepthImage(VkImageView depthImageView) override;
@@ -108,6 +113,9 @@ namespace vkBasalt
 
         std::vector<std::shared_ptr<ReshadeUniform>> uniforms;
 
+        ReshadeEffect() = default;
+
+        void                    loadShader(const std::string& shaderFile);
         void                    createResources(VkFormat format);
         std::vector<VkPipeline> createPipelines();
         void                    destroyPipelines(const std::vector<VkPipeline>& pipelines);
