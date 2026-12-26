@@ -45,7 +45,7 @@ namespace vkBasalt
 
         VkResult result =
             pLogicalDevice->vkd.CreateDescriptorSetLayout(pLogicalDevice->device, &descriptorSetCreateInfo, nullptr, &descriptorSetLayout);
-        ASSERT_VULKAN(result)
+        ASSERT_VULKAN(result);
 
         return descriptorSetLayout;
     }
@@ -66,8 +66,6 @@ namespace vkBasalt
 
         VkResult result = pLogicalDevice->vkd.AllocateDescriptorSets(pLogicalDevice->device, &descriptorSetAllocateInfo, &descriptorSet);
         ASSERT_VULKAN(result);
-        if (result != VK_SUCCESS)
-            return VK_NULL_HANDLE;
 
         VkDescriptorBufferInfo bufferInfo;
         bufferInfo.buffer = buffer;
@@ -118,7 +116,7 @@ namespace vkBasalt
 
         VkResult result =
             pLogicalDevice->vkd.CreateDescriptorSetLayout(pLogicalDevice->device, &descriptorSetCreateInfo, nullptr, &descriptorSetLayout);
-        ASSERT_VULKAN(result)
+        ASSERT_VULKAN(result);
         return descriptorSetLayout;
     }
 
@@ -141,8 +139,6 @@ namespace vkBasalt
         Logger::debug("before allocating descriptor Sets");
         VkResult result = pLogicalDevice->vkd.AllocateDescriptorSets(pLogicalDevice->device, &descriptorSetAllocateInfo, descriptorSets.data());
         ASSERT_VULKAN(result);
-        if (result != VK_SUCCESS)
-            return std::vector<VkDescriptorSet>(descriptorSets.size(), VK_NULL_HANDLE);
 
         VkDescriptorImageInfo imageInfo;
         imageInfo.sampler     = VK_NULL_HANDLE;

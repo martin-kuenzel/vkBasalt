@@ -14,10 +14,12 @@
 namespace vkBasalt
 {
     // Returns no images if there is not enough memory
+    // appFormats are the formats in which the application wants to use the images, if it said so
     std::vector<VkImage> createFakeSwapchainImages(LogicalDevice*           pLogicalDevice,
                                                    VkSwapchainCreateInfoKHR swapchainCreateInfo,
                                                    uint32_t                 count,
-                                                   VkDeviceMemory&          deviceMemory);
+                                                   VkDeviceMemory&          deviceMemory,
+                                                   std::vector<VkFormat>    appFormats = {});
 }
 
 #endif // FAKE_SWAPCHAIN_HPP_INCLUDED

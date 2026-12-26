@@ -16,39 +16,49 @@
 #include "sampler.hpp"
 #include "shader.hpp"
 #include "shader_sources.hpp"
+#include "util.hpp"
 
 namespace vkBasalt
 {
     OverlayRenderer::OverlayRenderer(LogicalDevice*       pLogicalDevice,
-                                     VkFormat             format,
+                                     VkFormat             viewFormat,
                                      VkExtent2D           imageExtent,
                                      std::vector<VkImage> images,
                                      ImFontAtlas*         pFonts) : pLogicalDevice(pLogicalDevice), imageExtent(imageExtent)
     {
-        // without mutable formats only the format of the swapchain itself can be used
-        VkFormat viewFormat = pLogicalDevice->supportsMutableFormat ? convertToUNORM(format) : format;
-
-        createFontTexture(pFonts);
-        createOverlayRenderPass(viewFormat);
-        createPipeline(isSRGB(viewFormat));
-
-        imageViews   = createImageViews(pLogicalDevice, viewFormat, images);
-        framebuffers = createFramebuffers(pLogicalDevice, renderPass, imageExtent, {imageViews});
-
-        std::vector<VkCommandBuffer> commandBuffers = allocateCommandBuffer(pLogicalDevice, images.size());
-        for (VkCommandBuffer commandBuffer : commandBuffers)
+        try
         {
-            VkFenceCreateInfo fenceCreateInfo = {};
+            createFontTexture(pFonts);
+            createOverlayRenderPass(viewFormat);
+            createPipeline(isSRGB(viewFormat));
 
-            fenceCreateInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-            fenceCreateInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT;
+            imageViews   = createImageViews(pLogicalDevice, viewFormat, images);
+            framebuffers = createFramebuffers(pLogicalDevice, renderPass, imageExtent, {imageViews});
 
-            Frame frame         = {};
-            frame.commandBuffer = commandBuffer;
+            frames.resize(images.size());
+            std::vector<VkCommandBuffer> commandBuffers = allocateCommandBuffer(pLogicalDevice, images.size());
+            for (size_t i = 0; i < frames.size(); i++)
+            {
+                frames[i].commandBuffer = commandBuffers[i];
+            }
+            for (Frame& frame : frames)
+            {
+                VkFenceCreateInfo fenceCreateInfo = {};
 
-            VkResult result = pLogicalDevice->vkd.CreateFence(pLogicalDevice->device, &fenceCreateInfo, nullptr, &frame.fence);
-            ASSERT_VULKAN(result);
-            frames.push_back(frame);
+                fenceCreateInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+                fenceCreateInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT;
+
+                VkFence  fence;
+                VkResult result = pLogicalDevice->vkd.CreateFence(pLogicalDevice->device, &fenceCreateInfo, nullptr, &fence);
+                ASSERT_VULKAN(result);
+                frame.fence = fence;
+            }
+        }
+        catch (...)
+        {
+            // the destructor isn't called if the constructor fails
+            destroy();
+            throw;
         }
         Logger::debug("created OverlayRenderer");
     }
@@ -57,13 +67,18 @@ namespace vkBasalt
     {
         // the last frames might still be rendering
         pLogicalDevice->vkd.QueueWaitIdle(pLogicalDevice->queue);
+        destroy();
+    }
 
+    void OverlayRenderer::destroy()
+    {
         for (Frame& frame : frames)
         {
             destroyBuffer(frame.vertexBuffer);
             destroyBuffer(frame.indexBuffer);
             pLogicalDevice->vkd.DestroyFence(pLogicalDevice->device, frame.fence, nullptr);
-            pLogicalDevice->vkd.FreeCommandBuffers(pLogicalDevice->device, pLogicalDevice->commandPool, 1, &frame.commandBuffer);
+            if (frame.commandBuffer)
+                pLogicalDevice->vkd.FreeCommandBuffers(pLogicalDevice->device, pLogicalDevice->commandPool, 1, &frame.commandBuffer);
         }
         for (VkFramebuffer framebuffer : framebuffers)
         {
@@ -100,7 +115,8 @@ namespace vkBasalt
                                  VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                                  VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                                  fontMemory)[0];
-        uploadToImage(pLogicalDevice, fontImage, extent, width * height * 4, pixels);
+        if (!fontImage || !uploadToImage(pLogicalDevice, fontImage, extent, width * height * 4, pixels))
+            throw std::runtime_error("there is not enough graphics memory for the font");
         fontImageView = createImageViews(pLogicalDevice, VK_FORMAT_R8G8B8A8_UNORM, {fontImage})[0];
         sampler       = createSampler(pLogicalDevice);
 
@@ -151,8 +167,10 @@ namespace vkBasalt
         renderPassCreateInfo.dependencyCount = 1;
         renderPassCreateInfo.pDependencies   = &subpassDependency;
 
-        VkResult result = pLogicalDevice->vkd.CreateRenderPass(pLogicalDevice->device, &renderPassCreateInfo, nullptr, &renderPass);
+        VkRenderPass newRenderPass;
+        VkResult     result = pLogicalDevice->vkd.CreateRenderPass(pLogicalDevice->device, &renderPassCreateInfo, nullptr, &newRenderPass);
         ASSERT_VULKAN(result);
+        renderPass = newRenderPass;
     }
 
     void OverlayRenderer::createPipeline(bool convertToLinear)
@@ -168,11 +186,17 @@ namespace vkBasalt
         pipelineLayoutCreateInfo.pushConstantRangeCount = 1;
         pipelineLayoutCreateInfo.pPushConstantRanges    = &pushConstantRange;
 
-        VkResult result = pLogicalDevice->vkd.CreatePipelineLayout(pLogicalDevice->device, &pipelineLayoutCreateInfo, nullptr, &pipelineLayout);
+        VkPipelineLayout newLayout;
+        VkResult         result = pLogicalDevice->vkd.CreatePipelineLayout(pLogicalDevice->device, &pipelineLayoutCreateInfo, nullptr, &newLayout);
         ASSERT_VULKAN(result);
+        pipelineLayout = newLayout;
 
-        VkShaderModule vertexModule;
-        VkShaderModule fragmentModule;
+        VkShaderModule vertexModule   = VK_NULL_HANDLE;
+        VkShaderModule fragmentModule = VK_NULL_HANDLE;
+        ScopeGuard     destroyModules([&]() {
+            pLogicalDevice->vkd.DestroyShaderModule(pLogicalDevice->device, vertexModule, nullptr);
+            pLogicalDevice->vkd.DestroyShaderModule(pLogicalDevice->device, fragmentModule, nullptr);
+        });
         createShaderModule(pLogicalDevice, overlay_vert, &vertexModule);
         createShaderModule(pLogicalDevice, overlay_frag, &fragmentModule);
 
@@ -272,31 +296,31 @@ namespace vkBasalt
         pipelineCreateInfo.layout              = pipelineLayout;
         pipelineCreateInfo.renderPass          = renderPass;
 
+        // the pipeline is null if it fails
         result = pLogicalDevice->vkd.CreateGraphicsPipelines(pLogicalDevice->device, VK_NULL_HANDLE, 1, &pipelineCreateInfo, nullptr, &pipeline);
         ASSERT_VULKAN(result);
-
-        pLogicalDevice->vkd.DestroyShaderModule(pLogicalDevice->device, vertexModule, nullptr);
-        pLogicalDevice->vkd.DestroyShaderModule(pLogicalDevice->device, fragmentModule, nullptr);
     }
 
-    bool OverlayRenderer::reserveBuffer(Buffer& buffer, VkDeviceSize size, VkBufferUsageFlags usage)
+    void OverlayRenderer::reserveBuffer(Buffer& buffer, VkDeviceSize size, VkBufferUsageFlags usage)
     {
         if (buffer.size >= size)
-            return true;
+            return;
 
         destroyBuffer(buffer);
 
         // some room to grow, so that it isn't allocated again for every small change
         size = std::max<VkDeviceSize>(size * 2, 64 * 1024);
-        createBuffer(
-            pLogicalDevice, size, usage, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, buffer.buffer, buffer.memory);
+        if (!createBuffer(pLogicalDevice,
+                          size,
+                          usage,
+                          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                          buffer.buffer,
+                          buffer.memory))
+            throw std::runtime_error("there is not enough graphics memory");
         VkResult result = pLogicalDevice->vkd.MapMemory(pLogicalDevice->device, buffer.memory, 0, VK_WHOLE_SIZE, 0, &buffer.pData);
         ASSERT_VULKAN(result);
-        if (result != VK_SUCCESS)
-            return false;
 
         buffer.size = size;
-        return true;
     }
 
     void OverlayRenderer::destroyBuffer(Buffer& buffer)
@@ -322,11 +346,8 @@ namespace vkBasalt
             return VK_NULL_HANDLE;
         }
 
-        if (!reserveBuffer(frame.vertexBuffer, pDrawData->TotalVtxCount * sizeof(ImDrawVert), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT)
-            || !reserveBuffer(frame.indexBuffer, pDrawData->TotalIdxCount * sizeof(ImDrawIdx), VK_BUFFER_USAGE_INDEX_BUFFER_BIT))
-        {
-            return VK_NULL_HANDLE;
-        }
+        reserveBuffer(frame.vertexBuffer, pDrawData->TotalVtxCount * sizeof(ImDrawVert), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+        reserveBuffer(frame.indexBuffer, pDrawData->TotalIdxCount * sizeof(ImDrawIdx), VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
 
         ImDrawVert* pVertices = static_cast<ImDrawVert*>(frame.vertexBuffer.pData);
         ImDrawIdx*  pIndices  = static_cast<ImDrawIdx*>(frame.indexBuffer.pData);
@@ -360,10 +381,9 @@ namespace vkBasalt
 
         result = pLogicalDevice->vkd.EndCommandBuffer(frame.commandBuffer);
         ASSERT_VULKAN(result);
-        if (result != VK_SUCCESS)
-            return VK_NULL_HANDLE;
 
-        pLogicalDevice->vkd.ResetFences(pLogicalDevice->device, 1, &frame.fence);
+        result = pLogicalDevice->vkd.ResetFences(pLogicalDevice->device, 1, &frame.fence);
+        ASSERT_VULKAN(result);
         fence = frame.fence;
         return frame.commandBuffer;
     }

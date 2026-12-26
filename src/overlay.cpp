@@ -137,8 +137,12 @@ namespace vkBasalt
         }
     } // namespace
 
-    Overlay::Overlay(
-        LogicalDevice* pLogicalDevice, VkFormat format, VkExtent2D imageExtent, std::vector<VkImage> images, uint32_t window, bool blockInput) :
+    Overlay::Overlay(LogicalDevice*       pLogicalDevice,
+                     VkFormat             viewFormat,
+                     VkExtent2D           imageExtent,
+                     std::vector<VkImage> images,
+                     uint32_t             window,
+                     bool                 blockInput) :
         imageExtent(imageExtent), window(window), blockInput(blockInput)
     {
         pContext = ImGui::CreateContext();
@@ -159,7 +163,16 @@ namespace vkBasalt
         fontConfig.SizePixels = 13.0f * scale;
         io.Fonts->AddFontDefault(&fontConfig);
 
-        pRenderer = std::make_unique<OverlayRenderer>(pLogicalDevice, format, imageExtent, images, io.Fonts);
+        try
+        {
+            pRenderer = std::make_unique<OverlayRenderer>(pLogicalDevice, viewFormat, imageExtent, images, io.Fonts);
+        }
+        catch (...)
+        {
+            // the destructor isn't called if the constructor fails
+            ImGui::DestroyContext(pContext);
+            throw;
+        }
         lastFrame = std::chrono::steady_clock::now();
     }
 

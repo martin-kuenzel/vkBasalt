@@ -26,6 +26,16 @@ namespace vkBasalt
 
         return commandBuffers;
     }
+
+    void freeCommandBuffers(LogicalDevice* pLogicalDevice, std::vector<VkCommandBuffer>& commandBuffers)
+    {
+        if (commandBuffers.empty())
+            return;
+        pLogicalDevice->vkd.FreeCommandBuffers(
+            pLogicalDevice->device, pLogicalDevice->commandPool, commandBuffers.size(), commandBuffers.data());
+        commandBuffers.clear();
+    }
+
     void writeCommandBuffers(LogicalDevice*                                 pLogicalDevice,
                              std::vector<std::shared_ptr<vkBasalt::Effect>> effects,
                              VkImage                                        depthImage,
@@ -141,7 +151,15 @@ namespace vkBasalt
 
         for (uint32_t i = 0; i < count; i++)
         {
-            pLogicalDevice->vkd.CreateSemaphore(pLogicalDevice->device, &info, nullptr, &semaphores[i]);
+            VkResult result = pLogicalDevice->vkd.CreateSemaphore(pLogicalDevice->device, &info, nullptr, &semaphores[i]);
+            if (result != VK_SUCCESS)
+            {
+                for (uint32_t j = 0; j < i; j++)
+                {
+                    pLogicalDevice->vkd.DestroySemaphore(pLogicalDevice->device, semaphores[j], nullptr);
+                }
+            }
+            ASSERT_VULKAN(result);
         }
         return semaphores;
     }

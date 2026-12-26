@@ -173,11 +173,16 @@ namespace vkBasalt
         pLogicalDevice->vkd.DestroyShaderModule(pLogicalDevice->device, fragmentModule, nullptr);
 
         pLogicalDevice->vkd.DestroyDescriptorPool(pLogicalDevice->device, descriptorPool, nullptr);
-        for (unsigned int i = 0; i < framebuffers.size(); i++)
+        for (auto& framebuffer : framebuffers)
         {
-            pLogicalDevice->vkd.DestroyFramebuffer(pLogicalDevice->device, framebuffers[i], nullptr);
-            pLogicalDevice->vkd.DestroyImageView(pLogicalDevice->device, inputImageViews[i], nullptr);
-            pLogicalDevice->vkd.DestroyImageView(pLogicalDevice->device, outputImageViews[i], nullptr);
+            pLogicalDevice->vkd.DestroyFramebuffer(pLogicalDevice->device, framebuffer, nullptr);
+        }
+        for (auto imageViews : {&inputImageViews, &outputImageViews})
+        {
+            for (auto& imageView : *imageViews)
+            {
+                pLogicalDevice->vkd.DestroyImageView(pLogicalDevice->device, imageView, nullptr);
+            }
         }
         Logger::debug("after DestroyImageView");
         pLogicalDevice->vkd.DestroySampler(pLogicalDevice->device, sampler, nullptr);
