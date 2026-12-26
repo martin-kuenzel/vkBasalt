@@ -3,7 +3,7 @@
 
 namespace vkBasalt
 {
-    void createBuffer(LogicalDevice*        pLogicalDevice,
+    bool createBuffer(LogicalDevice*        pLogicalDevice,
                       VkDeviceSize          size,
                       VkBufferUsageFlags    usage,
                       VkMemoryPropertyFlags properties,
@@ -19,6 +19,12 @@ namespace vkBasalt
 
         VkResult result = pLogicalDevice->vkd.CreateBuffer(pLogicalDevice->device, &bufferInfo, nullptr, &buffer);
         ASSERT_VULKAN(result);
+        if (result != VK_SUCCESS)
+        {
+            buffer       = VK_NULL_HANDLE;
+            bufferMemory = VK_NULL_HANDLE;
+            return false;
+        }
 
         VkMemoryRequirements memRequirements;
         pLogicalDevice->vkd.GetBufferMemoryRequirements(pLogicalDevice->device, buffer, &memRequirements);
@@ -31,9 +37,17 @@ namespace vkBasalt
 
         result = pLogicalDevice->vkd.AllocateMemory(pLogicalDevice->device, &allocInfo, nullptr, &bufferMemory);
         ASSERT_VULKAN(result);
+        if (result != VK_SUCCESS)
+        {
+            pLogicalDevice->vkd.DestroyBuffer(pLogicalDevice->device, buffer, nullptr);
+            buffer       = VK_NULL_HANDLE;
+            bufferMemory = VK_NULL_HANDLE;
+            return false;
+        }
 
         result = pLogicalDevice->vkd.BindBufferMemory(pLogicalDevice->device, buffer, bufferMemory, 0);
         ASSERT_VULKAN(result);
+        return result == VK_SUCCESS;
     }
 
 } // namespace vkBasalt

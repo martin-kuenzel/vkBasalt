@@ -1,10 +1,12 @@
 #include "sampler.hpp"
 
+#include <algorithm>
+
 namespace vkBasalt
 {
     VkSampler createSampler(LogicalDevice* pLogicalDevice)
     {
-        VkSampler sampler;
+        VkSampler sampler = VK_NULL_HANDLE;
 
         VkSamplerCreateInfo samplerCreateInfo;
         samplerCreateInfo.sType                   = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
@@ -33,7 +35,7 @@ namespace vkBasalt
 
     VkSampler createReshadeSampler(LogicalDevice* pLogicalDevice, const reshadefx::sampler_info& samplerInfo)
     {
-        VkSampler sampler;
+        VkSampler sampler = VK_NULL_HANDLE;
 
         VkFilter            minFilter;
         VkFilter            magFilter;
@@ -56,7 +58,7 @@ namespace vkBasalt
         samplerCreateInfo.compareEnable           = VK_FALSE;
         samplerCreateInfo.compareOp               = VK_COMPARE_OP_ALWAYS;
         samplerCreateInfo.minLod                  = samplerInfo.min_lod;
-        samplerCreateInfo.maxLod                  = samplerInfo.max_lod;
+        samplerCreateInfo.maxLod                  = std::max(samplerInfo.min_lod, samplerInfo.max_lod);
         samplerCreateInfo.borderColor             = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
         samplerCreateInfo.unnormalizedCoordinates = VK_FALSE;
 
@@ -123,5 +125,9 @@ namespace vkBasalt
                 mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
                 return;
         }
+        // The value is a combination of numbers in the shader, so it might be invalid
+        minFilter  = VK_FILTER_LINEAR;
+        magFilter  = VK_FILTER_LINEAR;
+        mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
     }
 } // namespace vkBasalt

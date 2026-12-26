@@ -4,7 +4,7 @@ namespace vkBasalt
 {
     VkRenderPass createRenderPass(LogicalDevice* pLogicalDevice, VkFormat format)
     {
-        VkRenderPass renderPass;
+        VkRenderPass renderPass = VK_NULL_HANDLE;
 
         VkAttachmentDescription attachmentDescription;
         attachmentDescription.flags          = 0;
