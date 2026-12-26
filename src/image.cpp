@@ -51,11 +51,27 @@ namespace vkBasalt
         imageCreateInfo.pQueueFamilyIndices   = nullptr; // Don't care
         imageCreateInfo.initialLayout         = VK_IMAGE_LAYOUT_UNDEFINED;
 
+        auto destroyImages = [&]() {
+            for (VkImage& image : images)
+            {
+                pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, image, nullptr);
+                image = VK_NULL_HANDLE;
+            }
+        };
+
+        imageMemory = VK_NULL_HANDLE;
+
         VkResult result;
         for (uint32_t i = 0; i < count; i++)
         {
             result = pLogicalDevice->vkd.CreateImage(pLogicalDevice->device, &imageCreateInfo, nullptr, &(images[i]));
             ASSERT_VULKAN(result);
+            if (result != VK_SUCCESS)
+            {
+                images[i] = VK_NULL_HANDLE;
+                destroyImages();
+                return images;
+            }
         }
         // Allocate a bunch of memory for all images at one
         VkMemoryRequirements memoryRequirements;
@@ -74,31 +90,50 @@ namespace vkBasalt
 
         result = pLogicalDevice->vkd.AllocateMemory(pLogicalDevice->device, &memoryAllocateInfo, nullptr, &imageMemory);
         ASSERT_VULKAN(result);
+        if (result != VK_SUCCESS)
+        {
+            imageMemory = VK_NULL_HANDLE;
+            destroyImages();
+            return images;
+        }
 
         for (uint32_t i = 0; i < count; i++)
         {
             result = pLogicalDevice->vkd.BindImageMemory(pLogicalDevice->device, images[i], imageMemory, memoryRequirements.size * i);
             ASSERT_VULKAN(result);
+            if (result != VK_SUCCESS)
+            {
+                destroyImages();
+                return images;
+            }
         }
         return images;
     }
 
-    void
+    bool
     uploadToImage(LogicalDevice* pLogicalDevice, VkImage image, VkExtent3D extent, uint32_t size, const unsigned char* writeData, uint32_t mipLevels)
     {
 
         VkBuffer       stagingBuffer;
         VkDeviceMemory stagingMemory;
 
-        createBuffer(pLogicalDevice,
-                     size,
-                     VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                     stagingBuffer,
-                     stagingMemory);
+        if (!createBuffer(pLogicalDevice,
+                          size,
+                          VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                          stagingBuffer,
+                          stagingMemory))
+            return false;
+
         void*    data;
         VkResult result = pLogicalDevice->vkd.MapMemory(pLogicalDevice->device, stagingMemory, 0, size, 0, &data);
         ASSERT_VULKAN(result);
+        if (result != VK_SUCCESS)
+        {
+            pLogicalDevice->vkd.FreeMemory(pLogicalDevice->device, stagingMemory, nullptr);
+            pLogicalDevice->vkd.DestroyBuffer(pLogicalDevice->device, stagingBuffer, nullptr);
+            return false;
+        }
         std::memcpy(data, writeData, size);
         pLogicalDevice->vkd.UnmapMemory(pLogicalDevice->device, stagingMemory);
 
@@ -177,6 +212,7 @@ namespace vkBasalt
         pLogicalDevice->vkd.FreeCommandBuffers(pLogicalDevice->device, pLogicalDevice->commandPool, 1, &commandBuffer);
         pLogicalDevice->vkd.FreeMemory(pLogicalDevice->device, stagingMemory, nullptr);
         pLogicalDevice->vkd.DestroyBuffer(pLogicalDevice->device, stagingBuffer, nullptr);
+        return true;
     }
 
     void changeImageLayout(LogicalDevice* pLogicalDevice, std::vector<VkImage> images, uint32_t mipLevels)

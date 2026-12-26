@@ -1649,6 +1649,35 @@ IMPLEMENT_INTRINSIC_SPIRV(tex2Dfetch, 0, {
 		.result;
 	})
 
+// ret tex2Dfetch(s, coords)
+// ret tex2Dfetch(s, coords, lod)
+// These are from newer versions of ReShade and only implemented for SPIR-V
+DEFINE_INTRINSIC(tex2Dfetch, 1, float4, sampler, int2)
+DEFINE_INTRINSIC(tex2Dfetch, 2, float4, sampler, int2, int)
+IMPLEMENT_INTRINSIC_SPIRV(tex2Dfetch, 1, {
+	const spv::Id image = add_instruction(spv::OpImage, convert_type({ type::t_texture }))
+		.add(args[0].base).result;
+	const spv::Id lod = emit_constant(0u);
+
+	return add_instruction(spv::OpImageFetch, convert_type(res_type))
+		.add(image)
+		.add(args[1].base)
+		.add(spv::ImageOperandsLodMask)
+		.add(lod)
+		.result;
+	})
+IMPLEMENT_INTRINSIC_SPIRV(tex2Dfetch, 2, {
+	const spv::Id image = add_instruction(spv::OpImage, convert_type({ type::t_texture }))
+		.add(args[0].base).result;
+
+	return add_instruction(spv::OpImageFetch, convert_type(res_type))
+		.add(image)
+		.add(args[1].base)
+		.add(spv::ImageOperandsLodMask)
+		.add(args[2].base)
+		.result;
+	})
+
 #define COMMA ,
 
 // ret tex2Dgather(s, coords, component)
@@ -1685,6 +1714,55 @@ IMPLEMENT_INTRINSIC_SPIRV(tex2Dgather, 0, {
 		.add(args[0].base)
 		.add(args[1].base)
 		.add(args[2].base)
+		.add(spv::ImageOperandsMaskNone)
+		.result;
+	})
+// ret tex2DgatherR(s, coords)
+// ret tex2DgatherG(s, coords)
+// ret tex2DgatherB(s, coords)
+// ret tex2DgatherA(s, coords)
+// These are from newer versions of ReShade and only implemented for SPIR-V
+DEFINE_INTRINSIC(tex2DgatherR, 0, float4, sampler, float2)
+DEFINE_INTRINSIC(tex2DgatherG, 0, float4, sampler, float2)
+DEFINE_INTRINSIC(tex2DgatherB, 0, float4, sampler, float2)
+DEFINE_INTRINSIC(tex2DgatherA, 0, float4, sampler, float2)
+IMPLEMENT_INTRINSIC_SPIRV(tex2DgatherR, 0, {
+	const spv::Id component = emit_constant(0u);
+
+	return add_instruction(spv::OpImageGather, convert_type(res_type))
+		.add(args[0].base)
+		.add(args[1].base)
+		.add(component)
+		.add(spv::ImageOperandsMaskNone)
+		.result;
+	})
+IMPLEMENT_INTRINSIC_SPIRV(tex2DgatherG, 0, {
+	const spv::Id component = emit_constant(1u);
+
+	return add_instruction(spv::OpImageGather, convert_type(res_type))
+		.add(args[0].base)
+		.add(args[1].base)
+		.add(component)
+		.add(spv::ImageOperandsMaskNone)
+		.result;
+	})
+IMPLEMENT_INTRINSIC_SPIRV(tex2DgatherB, 0, {
+	const spv::Id component = emit_constant(2u);
+
+	return add_instruction(spv::OpImageGather, convert_type(res_type))
+		.add(args[0].base)
+		.add(args[1].base)
+		.add(component)
+		.add(spv::ImageOperandsMaskNone)
+		.result;
+	})
+IMPLEMENT_INTRINSIC_SPIRV(tex2DgatherA, 0, {
+	const spv::Id component = emit_constant(3u);
+
+	return add_instruction(spv::OpImageGather, convert_type(res_type))
+		.add(args[0].base)
+		.add(args[1].base)
+		.add(component)
 		.add(spv::ImageOperandsMaskNone)
 		.result;
 	})

@@ -1,6 +1,8 @@
 #include "effect_lut.hpp"
 
 #include <cstring>
+#include <memory>
+#include <stdexcept>
 
 #include "image_view.hpp"
 #include "descriptor_set.hpp"
@@ -31,10 +33,15 @@ namespace vkBasalt
 
         std::string lutFile = pConfig->getOption<std::string>("lutFile");
 
-        int      height;
-        LutCube  lutCube;
-        stbi_uc* pixels;
-        int32_t  usingPNG = (int32_t)(lutFile.find(".cube") == std::string::npos && lutFile.find(".CUBE") == std::string::npos);
+        if (lutFile.empty())
+            throw std::runtime_error("the option lutFile is not set");
+
+        int                                       height = 0;
+        LutCube                                   lutCube;
+        std::unique_ptr<stbi_uc, void (*)(void*)> image(nullptr, stbi_image_free);
+        const stbi_uc*                            pixels;
+
+        int32_t usingPNG = (int32_t) (lutFile.find(".cube") == std::string::npos && lutFile.find(".CUBE") == std::string::npos);
         if (!usingPNG)
         {
             lutCube = LutCube(lutFile);
@@ -43,12 +50,14 @@ namespace vkBasalt
         }
         else
         {
-            int channels, width;
-            pixels = stbi_load(lutFile.c_str(), &width, &height, &channels, STBI_rgb_alpha);
-            if (width != height * height)
-            {
-                Logger::err("bad lut");
-            }
+            int channels, width = 0;
+            image.reset(stbi_load(lutFile.c_str(), &width, &height, &channels, STBI_rgb_alpha));
+            pixels = image.get();
+            if (!pixels)
+                throw std::runtime_error("can't read the lut file " + lutFile);
+            if (height < 2 || height > 256 || width != height * height)
+                throw std::runtime_error("the lut file has the wrong size " + std::to_string(width) + "x" + std::to_string(height)
+                                         + ", the width has to be the square of the height");
         }
 
         std::vector<VkSpecializationMapEntry> specMapEntrys(2);
@@ -79,11 +88,12 @@ namespace vkBasalt
                                 VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                                 lutMemory)[0];
 
-        uploadToImage(pLogicalDevice, lutImage, lutImageExtent, height * height * height * 4, pixels);
-
-        if (usingPNG)
+        if (!lutImage || !uploadToImage(pLogicalDevice, lutImage, lutImageExtent, height * height * height * 4, pixels))
         {
-            stbi_image_free(pixels);
+            // the destructor isn't called if the constructor fails
+            pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, lutImage, nullptr);
+            pLogicalDevice->vkd.FreeMemory(pLogicalDevice->device, lutMemory, nullptr);
+            throw std::runtime_error("there is not enough graphics memory for the lut");
         }
 
         lutImageView = createImageViews(pLogicalDevice, VK_FORMAT_R8G8B8A8_UNORM, std::vector<VkImage>(1, lutImage), VK_IMAGE_VIEW_TYPE_3D)[0];

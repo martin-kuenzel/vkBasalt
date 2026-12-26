@@ -13,7 +13,8 @@
 
 namespace vkBasalt
 {
-    void createBuffer(LogicalDevice*        pLogicalDevice,
+    // Returns false if it fails, there is nothing to destroy if the handles are null
+    bool createBuffer(LogicalDevice*        pLogicalDevice,
                       VkDeviceSize          size,
                       VkBufferUsageFlags    usage,
                       VkMemoryPropertyFlags properties,

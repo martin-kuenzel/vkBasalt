@@ -29,7 +29,9 @@ namespace vkBasalt
     {
     public:
         std::vector<unsigned char> colorCube;
-        int                        size;
+        int                        size = 0;
+
+        // Throws a std::runtime_error if the file can't be used
 
         LutCube(const std::string& file);
         LutCube();

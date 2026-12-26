@@ -4,7 +4,7 @@
  */
 
 #include "effect_symbol_table.hpp"
-#include <cassert>
+#include "effect_assert.hpp"
 #include <algorithm> // std::upper_bound, std::sort
 
 #pragma region Import intrinsic functions

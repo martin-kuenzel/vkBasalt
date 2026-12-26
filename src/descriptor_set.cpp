@@ -7,7 +7,7 @@ namespace vkBasalt
     {
         uint32_t setCount = 0;
 
-        VkDescriptorPool descriptorPool;
+        VkDescriptorPool descriptorPool = VK_NULL_HANDLE;
         for (uint32_t i = 0; i < poolSizes.size(); i++)
         {
             setCount += poolSizes[i].descriptorCount;
@@ -27,7 +27,7 @@ namespace vkBasalt
 
     VkDescriptorSetLayout createUniformBufferDescriptorSetLayout(LogicalDevice* pLogicalDevice)
     {
-        VkDescriptorSetLayout descriptorSetLayout;
+        VkDescriptorSetLayout descriptorSetLayout = VK_NULL_HANDLE;
 
         VkDescriptorSetLayoutBinding descriptorSetLayoutBinding;
         descriptorSetLayoutBinding.binding            = 0;
@@ -55,7 +55,7 @@ namespace vkBasalt
                                              VkDescriptorSetLayout descriptorSetLayout,
                                              VkBuffer              buffer)
     {
-        VkDescriptorSet descriptorSet;
+        VkDescriptorSet descriptorSet = VK_NULL_HANDLE;
 
         VkDescriptorSetAllocateInfo descriptorSetAllocateInfo;
         descriptorSetAllocateInfo.sType              = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
@@ -66,6 +66,8 @@ namespace vkBasalt
 
         VkResult result = pLogicalDevice->vkd.AllocateDescriptorSets(pLogicalDevice->device, &descriptorSetAllocateInfo, &descriptorSet);
         ASSERT_VULKAN(result);
+        if (result != VK_SUCCESS)
+            return VK_NULL_HANDLE;
 
         VkDescriptorBufferInfo bufferInfo;
         bufferInfo.buffer = buffer;
@@ -93,7 +95,7 @@ namespace vkBasalt
 
     VkDescriptorSetLayout createImageSamplerDescriptorSetLayout(LogicalDevice* pLogicalDevice, uint32_t count)
     {
-        VkDescriptorSetLayout descriptorSetLayout;
+        VkDescriptorSetLayout descriptorSetLayout = VK_NULL_HANDLE;
 
         std::vector<VkDescriptorSetLayoutBinding> bindigs(count);
         for (uint32_t i = 0; i < count; i++)
@@ -139,6 +141,8 @@ namespace vkBasalt
         Logger::debug("before allocating descriptor Sets");
         VkResult result = pLogicalDevice->vkd.AllocateDescriptorSets(pLogicalDevice->device, &descriptorSetAllocateInfo, descriptorSets.data());
         ASSERT_VULKAN(result);
+        if (result != VK_SUCCESS)
+            return std::vector<VkDescriptorSet>(descriptorSets.size(), VK_NULL_HANDLE);
 
         VkDescriptorImageInfo imageInfo;
         imageInfo.sampler     = VK_NULL_HANDLE;

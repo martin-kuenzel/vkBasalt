@@ -18,6 +18,7 @@ namespace vkBasalt
     class LutEffect : public SimpleEffect
     {
     public:
+        // Throws a std::runtime_error with a message for the user if the lutFile can't be used
         LutEffect(LogicalDevice*       pLogicalDevice,
                   VkFormat             format,
                   VkExtent2D           imageExtent,
@@ -28,12 +29,12 @@ namespace vkBasalt
         void applyEffect(uint32_t imageIndex, VkCommandBuffer commandBuffer) override;
 
     private:
-        VkImage               lutImage;
-        VkDeviceMemory        lutMemory;
-        VkImageView           lutImageView;
-        VkDescriptorSetLayout lutDescriptorSetLayout;
-        VkDescriptorPool      lutDescriptorPool;
-        VkDescriptorSet       lutDescriptorSet;
+        VkImage               lutImage               = VK_NULL_HANDLE;
+        VkDeviceMemory        lutMemory              = VK_NULL_HANDLE;
+        VkImageView           lutImageView           = VK_NULL_HANDLE;
+        VkDescriptorSetLayout lutDescriptorSetLayout = VK_NULL_HANDLE;
+        VkDescriptorPool      lutDescriptorPool      = VK_NULL_HANDLE;
+        VkDescriptorSet       lutDescriptorSet       = VK_NULL_HANDLE;
     };
 } // namespace vkBasalt
 

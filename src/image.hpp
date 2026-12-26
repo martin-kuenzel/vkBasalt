@@ -14,6 +14,7 @@
 
 namespace vkBasalt
 {
+    // If it fails there are no images but only null handles
     std::vector<VkImage> createImages(LogicalDevice*        pLogicalDevice,
                                       uint32_t              count,
                                       VkExtent3D            extent,
@@ -23,7 +24,8 @@ namespace vkBasalt
                                       VkDeviceMemory&       imageMemory,
                                       uint32_t              mipLevels = 1);
 
-    void uploadToImage(
+    // Returns false if there is not enough memory
+    bool uploadToImage(
         LogicalDevice* pLogicalDevice, VkImage image, VkExtent3D extent, uint32_t size, const unsigned char* writeData, uint32_t mipLevels = 1);
 
     void changeImageLayout(LogicalDevice* pLogicalDevice, std::vector<VkImage> images, uint32_t mipLevels = 1);

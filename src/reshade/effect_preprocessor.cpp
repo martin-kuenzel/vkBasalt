@@ -5,8 +5,9 @@
 
 #include "effect_lexer.hpp"
 #include "effect_preprocessor.hpp"
-#include <cassert>
+#include "effect_assert.hpp"
 #include <algorithm>
+#include <limits>
 
 #ifndef _WIN32
 	// On Linux systems the native path encoding is UTF-8 already, so no conversion necessary
@@ -65,6 +66,10 @@ static const int precedence_lookup[] = {
 
 static bool read_file(const std::filesystem::path &path, std::string &data)
 {
+	// Opening something like a pipe would block and a directory has no size
+	if (std::error_code ec; !std::filesystem::is_regular_file(path, ec))
+		return false;
+
 #ifdef _WIN32
 	FILE *file = nullptr;
 	if (_wfopen_s(&file, path.c_str(), L"rb") != 0)
@@ -96,6 +101,11 @@ static bool read_file(const std::filesystem::path &path, std::string &data)
 
 	data = file_data;
 	return true;
+}
+
+static bool can_divide(int dividend, int divisor)
+{
+	return divisor != 0 && (divisor != -1 || dividend != std::numeric_limits<int>::min());
 }
 
 static std::string escape_string(std::string s)
@@ -213,6 +223,10 @@ void reshadefx::preprocessor::push(std::string input, const std::string &name)
 
 bool reshadefx::preprocessor::peek(tokenid token) const
 {
+	// There is no input left after the end of the last file was reached
+	if (_input_stack.empty())
+		return token == tokenid::end_of_file;
+
 	return _input_stack[_next_input_index].next_token == token;
 }
 bool reshadefx::preprocessor::consume()
@@ -235,7 +249,7 @@ bool reshadefx::preprocessor::consume()
 	if (!input.name.empty() && input.name != _output_location.source)
 	{
 		_output += "#line " + std::to_string(input.next_token.location.line) + " \"" + input.name + "\"\n";
-		_output_location.line = input.next_token.location.line;
+		_output_location.line = 0; // The next line differs from this one if it follows an #include, so force another #line for it
 		_output_location.source = input.name;
 	}
 
@@ -299,6 +313,9 @@ bool reshadefx::preprocessor::expect(tokenid token)
 {
 	if (!accept(token))
 	{
+		if (_input_stack.empty())
+			return error(_token.location, "syntax error: unexpected end of file"), false;
+
 		auto actual_token = _input_stack[_next_input_index].next_token;
 		actual_token.location.source = _output_location.source;
 
@@ -436,7 +453,8 @@ void reshadefx::preprocessor::parse_def()
 	const auto macro_name_end_offset = _token.offset + _token.length;
 
 	// Check input string here directly to ensure the parenthesis follows the macro name without any whitespace between
-	if (_input_stack[_current_input_index].lexer->input_string()[macro_name_end_offset] == '(')
+	// The input is gone already if it ends right after the name
+	if (_current_input_index < _input_stack.size() && _input_stack[_current_input_index].lexer->input_string()[macro_name_end_offset] == '(')
 	{
 		accept(tokenid::parenthesis_open);
 
@@ -699,14 +717,14 @@ bool reshadefx::preprocessor::evaluate_expression()
 	size_t rpn_index = 0;
 	size_t stack_index = 0;
 	const size_t STACK_SIZE = 128;
-	rpn_token rpn[STACK_SIZE];
+	rpn_token rpn[STACK_SIZE * 2]; // The operators on the stack are appended without another check
 	int stack[STACK_SIZE];
 
 	// Keep track of previous token to figure out data type of expression
 	tokenid previous_token = _token;
 
 	// Run shunting-yard algorithm
-	while (!peek(tokenid::end_of_line))
+	while (!peek(tokenid::end_of_line) && !peek(tokenid::end_of_file))
 	{
 		if (stack_index >= STACK_SIZE || rpn_index >= STACK_SIZE)
 		{
@@ -990,9 +1008,13 @@ bool reshadefx::preprocessor::evaluate_expression()
 				BINARY_OPERATION(-);
 				break;
 			case op_modulo:
+				if (stack_index >= 2 && !can_divide(stack[stack_index - 2], stack[stack_index - 1]))
+					return error(_token.location, "invalid divisor in expression"), false;
 				BINARY_OPERATION(%);
 				break;
 			case op_divide:
+				if (stack_index >= 2 && !can_divide(stack[stack_index - 2], stack[stack_index - 1]))
+					return error(_token.location, "invalid divisor in expression"), false;
 				BINARY_OPERATION(/);
 				break;
 			case op_multiply:
@@ -1056,6 +1078,9 @@ bool reshadefx::preprocessor::evaluate_identifier_as_macro()
 	if (it == _macros.end())
 		return false;
 
+	if (_input_stack.empty())
+		return false; // The input ends right after the name
+
 	const std::unordered_set<std::string> &hidden_macros = _input_stack[_current_input_index].hidden_macros;
 	if (hidden_macros.find(_token.literal_as_string) != hidden_macros.end())
 		return false;
@@ -1079,6 +1104,9 @@ bool reshadefx::preprocessor::evaluate_identifier_as_macro()
 
 			while (true)
 			{
+				if (peek(tokenid::end_of_file))
+					return error(_token.location, "unterminated macro invocation"), false;
+
 				consume();
 
 				if (_token == tokenid::parenthesis_open)
@@ -1107,7 +1135,7 @@ bool reshadefx::preprocessor::evaluate_identifier_as_macro()
 	std::string input;
 	expand_macro(it->first, it->second, arguments, input);
 
-	if (!input.empty())
+	if (!input.empty() && !_input_stack.empty())
 	{
 		push(std::move(input));
 
@@ -1150,12 +1178,16 @@ void reshadefx::preprocessor::expand_macro(const std::string &name, const macro 
 			push(arguments[index] + static_cast<char>(macro_replacement_argument));
 			while (!accept(tokenid::unknown))
 			{
+				if (peek(tokenid::end_of_file))
+					return error(_token.location, "unterminated argument in macro invocation '" + name + "'");
+
 				consume();
 				if (_token == tokenid::identifier && evaluate_identifier_as_macro())
 					continue;
 				out += _current_token_raw_data;
 			}
-			assert(_current_token_raw_data[0] == macro_replacement_argument);
+			if (_current_token_raw_data[0] != macro_replacement_argument)
+				return error(_token.location, "unexpected character in macro invocation '" + name + "'");
 			break;
 		}
 	}

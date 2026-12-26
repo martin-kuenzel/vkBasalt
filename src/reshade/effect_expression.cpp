@@ -6,7 +6,7 @@
 #include "effect_lexer.hpp"
 #include "effect_codegen.hpp"
 #include <cmath> // fmod
-#include <cassert>
+#include "effect_assert.hpp"
 #include <cstring> // memcpy, memset
 #include <algorithm> // std::min, std::max
 
@@ -371,7 +371,7 @@ bool reshadefx::expression::evaluate_constant_expression(reshadefx::tokenid op, 
 		else if (type.is_signed()) {
 			for (unsigned int i = 0; i < type.components(); ++i)
 				// Integer modulo with zero on the other hand is not defined, so do not fold this expression in that case
-				if (rhs.as_int[i] == 0)
+				if (rhs.as_int[i] == 0 || (rhs.as_int[i] == -1 && constant.as_int[i] == std::numeric_limits<int>::min()))
 					return false;
 				else
 					constant.as_int[i] %= rhs.as_int[i];
@@ -417,7 +417,7 @@ bool reshadefx::expression::evaluate_constant_expression(reshadefx::tokenid op, 
 		else if (type.is_signed()) {
 			for (unsigned int i = 0; i < type.components(); ++i)
 				// Integer division by zero on the other hand is not defined, so do not fold this expression in that case
-				if (rhs.as_int[i] == 0)
+				if (rhs.as_int[i] == 0 || (rhs.as_int[i] == -1 && constant.as_int[i] == std::numeric_limits<int>::min()))
 					return false;
 				else
 					constant.as_int[i] /= rhs.as_int[i];
