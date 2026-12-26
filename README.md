@@ -27,6 +27,7 @@ Existing config files keep working. The [changelog](CHANGELOG.md) contains all c
 ## Documentation
 
 - [Configuration](docs/configuration.md): all options, effects and environment variables
+- [Checking shaders](docs/shader-check.md): find out which ReShade shaders work
 - [Building](docs/building.md): detailed instructions for Ubuntu, Debian and Arch Linux
 - [Releasing](docs/releasing.md) and [design of the overlay](docs/overlay-tasks.md), for developers
 
@@ -170,7 +171,7 @@ Yes, see [Overlay](#overlay).
 #### So is vkBasalt just a reshade port for linux?
 Not really, most of the code was written from scratch. vkBasalt directly uses reshade source code for the shader compiler (thanks [@crosire](https://github.com/crosire)), but that's about it.
 #### Does every reshade shader work?
-No. Only the first technique of a shader is used, so shaders that need multiple techniques do not work. Compute shaders are not supported, there might still be problems with stencil and blending and depth buffer access isn't ready yet. Shaders that don't work are skipped, the overlay and the log contain the reason.
+No. Only the first technique of a shader is used, so shaders that need multiple techniques do not work. Compute shaders are not supported, there might still be problems with stencil and blending and depth buffer access isn't ready yet. Shaders that don't work are skipped, the overlay and the log contain the reason. [`vkbasalt-shader-check`](docs/shader-check.md) tells you beforehand which ones work.
 #### You said that "depth buffer access isn't ready yet", what does this mean?
 There is a wip version that you can enable with `depthCapture = on`. It will lead to many problems especially on non nvidia hardware. Also the selected depth buffer isn't always the one you would want.
 #### Is there a way to change settings for reshade shaders?

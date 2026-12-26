@@ -70,3 +70,38 @@ shared_library(meson.project_name().to_lower(),
     gnu_symbol_visibility: 'hidden',
     install : true,
     install_dir : lib_dir)
+
+if get_option('with_tools')
+    # Compiled again instead of sharing the objects, so that the library stays independent of the tool
+    shader_check_src = [
+        'shader_check.cpp',
+        'buffer.cpp',
+        'command_buffer.cpp',
+        'config.cpp',
+        'config_file.cpp',
+        'descriptor_set.cpp',
+        'effect_reshade.cpp',
+        'effect_settings.cpp',
+        'fake_swapchain.cpp',
+        'format.cpp',
+        'framebuffer.cpp',
+        'graphics_pipeline.cpp',
+        'image.cpp',
+        'image_view.cpp',
+        'logger.cpp',
+        'memory.cpp',
+        'renderpass.cpp',
+        'reshade_uniforms.cpp',
+        'sampler.cpp',
+        'stb_image.c',
+        'stb_image_resize.c',
+        'vkdispatch.cpp',
+    ]
+
+    # the Vulkan loader is opened at runtime, dlopen is part of libc since glibc 2.34
+    shader_check = executable('vkbasalt-shader-check', shader_check_src,
+        cpp_args : ['-DVKBASALT_VERSION="' + meson.project_version() + '"'],
+        dependencies : [reshade_dep, cpp.find_library('dl', required : false)],
+        gnu_symbol_visibility : 'hidden',
+        install : true)
+endif

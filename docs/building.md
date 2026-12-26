@@ -137,7 +137,7 @@ The prefix also decides where vkBasalt looks for the system-wide [config file](c
 
 ### 32 bit
 
-Games that are 32 bit programs need a 32 bit library, no matter if they run natively, or with Wine or Proton. It is installed in addition to the 64 bit one, with the same prefix and the same `append_libdir_vkbasalt`. They share one JSON file, so `-Dwith_json=false` avoids to install it twice.
+Games that are 32 bit programs need a 32 bit library, no matter if they run natively, or with Wine or Proton. It is installed in addition to the 64 bit one, with the same prefix and the same `append_libdir_vkbasalt`. They share one JSON file, so `-Dwith_json=false` avoids to install it twice. `-Dwith_tools=false` keeps the 64 bit version of [vkbasalt-shader-check](shader-check.md), otherwise it would be replaced by the 32 bit one.
 
 `--libdir` and `PKG_CONFIG_PATH` depend on the distro:
 
@@ -152,7 +152,7 @@ For one user on Ubuntu or Debian:
 CFLAGS="-m32 -msse2 -mfpmath=sse" CXXFLAGS="-m32 -msse2 -mfpmath=sse" \
 PKG_CONFIG_PATH=/usr/lib/i386-linux-gnu/pkgconfig \
 meson setup --buildtype=release --prefix="$HOME/.local" --libdir=lib/i386-linux-gnu \
-    -Dappend_libdir_vkbasalt=true -Dwith_json=false builddir.32
+    -Dappend_libdir_vkbasalt=true -Dwith_json=false -Dwith_tools=false builddir.32
 ninja -C builddir.32
 ninja -C builddir.32 install
 ```
@@ -163,7 +163,7 @@ For one user on Arch:
 CFLAGS="-m32 -msse2 -mfpmath=sse" CXXFLAGS="-m32 -msse2 -mfpmath=sse" \
 PKG_CONFIG_PATH=/usr/lib32/pkgconfig \
 meson setup --buildtype=release --prefix="$HOME/.local" --libdir=lib32 \
-    -Dappend_libdir_vkbasalt=true -Dwith_json=false builddir.32
+    -Dappend_libdir_vkbasalt=true -Dwith_json=false -Dwith_tools=false builddir.32
 ninja -C builddir.32
 ninja -C builddir.32 install
 ```
@@ -210,6 +210,7 @@ The architecture of a library is shown by `file`, e.g. `file ~/.local/lib/*/vkba
 | --- | --- | --- |
 | `-Dwith_so` | `true` | build and install the library, also builds the tests |
 | `-Dwith_json` | `true` | install the JSON file |
+| `-Dwith_tools` | `true` | build and install [vkbasalt-shader-check](shader-check.md) to `PREFIX/bin`, only if `with_so` is on as well |
 | `-Dappend_libdir_vkbasalt` | `false` | install the library to `LIBDIR/vkbasalt` and write its full path to the JSON file. The path is `PREFIX/$LIB/vkbasalt`, the linker replaces `$LIB` with the directory of the architecture. So `--libdir` has to be that directory: `lib/x86_64-linux-gnu` and `lib/i386-linux-gnu` on Ubuntu and Debian, `lib` and `lib32` on Arch. |
 | `--buildtype` | `debug` | use `release`, the default is slower |
 | `--prefix` | `/usr/local` | |
@@ -225,7 +226,7 @@ The architecture of a library is shown by `file`, e.g. `file ~/.local/lib/*/vkba
 meson test -C builddir --print-errorlogs
 ```
 
-They need neither a GPU nor X11.
+They need neither a GPU nor X11. The one of `vkbasalt-shader-check` uses Python, which is there because Meson needs it too.
 
 ## Updating
 
@@ -246,7 +247,7 @@ ninja -C builddir uninstall
 ninja -C builddir.32 uninstall
 ```
 
-Use `sudo` if you installed with it. This needs the build directory that was used for the installation. Otherwise delete `libvkbasalt.so` and `share/vulkan/implicit_layer.d/vkBasalt.json` in the prefix. The config file is kept.
+Use `sudo` if you installed with it. This needs the build directory that was used for the installation. Otherwise delete `libvkbasalt.so`, `bin/vkbasalt-shader-check` and `share/vulkan/implicit_layer.d/vkBasalt.json` in the prefix. The config file is kept.
 
 To only turn vkBasalt off, don't set `ENABLE_VKBASALT`.
 

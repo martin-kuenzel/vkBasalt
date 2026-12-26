@@ -73,6 +73,10 @@ build_arch()
     DESTDIR="$work/install-$arch" meson install -C "$work/build-$arch" --no-rebuild
 
     install -D -m 755 -s "$work/install-$arch/usr/lib/vkbasalt/$arch/libvkbasalt.so" "$stage/lib/vkbasalt/$arch/libvkbasalt.so"
+    # only built for 64 bit
+    if [[ -e $work/install-$arch/usr/bin/vkbasalt-shader-check ]]; then
+        install -D -m 755 -s "$work/install-$arch/usr/bin/vkbasalt-shader-check" "$stage/bin/vkbasalt-shader-check"
+    fi
 
     # A path relative to the json makes the tarball independent of the prefix and of the search path of ld.so.
     # That needs one json for every architecture. Both use the same name, so that the layer isn't
@@ -113,7 +117,7 @@ build()
     build_arch x86_64 64
     # without SSE the results of float calculations depend on the optimizations
     local flags="-m32 -msse2 -mfpmath=sse"
-    CFLAGS=$flags CXXFLAGS=$flags LDFLAGS=-m32 PKG_CONFIG_LIBDIR=/usr/lib/i386-linux-gnu/pkgconfig:/usr/share/pkgconfig build_arch i386 32
+    CFLAGS=$flags CXXFLAGS=$flags LDFLAGS=-m32 PKG_CONFIG_LIBDIR=/usr/lib/i386-linux-gnu/pkgconfig:/usr/share/pkgconfig build_arch i386 32 -Dwith_tools=false
 
     # The config is only an example, a file in share/vkBasalt would be used by the layer.
     doc="$stage/share/doc/vkbasalt"
@@ -131,7 +135,7 @@ build()
     (cd "$output" && sha256sum "$name" > SHA256SUMS)
 
     echo "newest required symbol versions:"
-    find "$stage" -name '*.so' -exec objdump -T {} + | grep -o 'GLIBC\(XX\)\?_[0-9.]*' | sort -uV | awk -F_ '{ v[$1] = $0 } END { for (i in v) print "  " v[i] }'
+    find "$stage" \( -name '*.so' -o -path '*/bin/*' \) -exec objdump -T {} + | grep -o 'GLIBC\(XX\)\?_[0-9.]*' | sort -uV | awk -F_ '{ v[$1] = $0 } END { for (i in v) print "  " v[i] }'
     tar -tvzf "$output/$name"
 }
 

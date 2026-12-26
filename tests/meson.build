@@ -17,3 +17,9 @@ test('config_file', executable('config_file_test', 'config_file_test.cpp', '../s
 test('input_grab', executable('input_grab_test', 'input_grab_test.cpp', '../src/input_grab.cpp',
     include_directories : include_directories('../src'),
     build_by_default : false))
+
+if get_option('with_tools')
+    test('shader_check', import('python').find_installation('python3'),
+        args : [files('shader_check_test.py'), shader_check, meson.current_source_dir() / 'shaders'],
+        timeout : 120)
+endif
