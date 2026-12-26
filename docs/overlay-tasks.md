@@ -19,6 +19,15 @@ effects on and off while the game is running, all at once or one by one.
   the pipelines as specialization constants, so only the affected effects are created
   again, or just the pipelines for ReShade shaders. Slow effects wait until the value
   has settled.
+- **All other effects are extras.** `EffectCatalog` lists the built-in effects, the shaders with a path in the
+  config and the files in `reshadeIncludePath`. The ones that are not in `effects` start turned off and are only
+  created when they are turned on, so hundreds of shaders cost nothing. They are not part of the fixed chain of images.
+  Instead, all of them share a single additional set of images: the current image is copied there, and the effect
+  reads the copy and writes back to the image it came from. So an extra effect needs one more copy, but no memory for
+  images of its own chain link. The copy reads from the swapchain images, which needs `TRANSFER_SRC`. Without it there
+  are no extras.
+- **An effect that can't be created must not harm the game.** The constructors throw an exception with a message for the
+  user. A configured effect is replaced with its bypass, an extra one is turned off. The overlay shows the message.
 - **Saving edits the config file** instead of writing a new one. `config_file` replaces
   only the changed values, with the parser that is also used to read the file. An
   empty `disabledEffects` list is written as `disabledEffects =`, which is ignored like
@@ -55,6 +64,11 @@ goes to `main` through a pull request.
 | 9 | `task/09-effect-settings` | change the options of the effects in the overlay | sliders change the image, unit test passes |
 | 10 | `task/10-save-settings` | save the settings, the selection and the main switch to the config file | comments and order are kept, a restart uses the saved values, unit test passes |
 | 11 | `task/11-block-input` | keep mouse and keyboard away from the game while the overlay is open, `overlayBlockInput` option | game gets no core events, Alt+Tab works, a hanging game gets the input back |
+| 12 | `task/12-robust-reshade-effects` | shaders that can't be compiled, missing textures and bad LUT files don't crash the game | broken files only give an error message |
+| 13 | `task/13-effect-catalog` | find all effects that exist, state for effects that are not in the config | unit test passes |
+| 14 | `task/14-load-on-demand` | turn on every effect in the overlay, "More effects" section, errors in the overlay | extras can be switched and saved without editing the config |
+| 15 | `task/15-docs` | reference of all options, build instructions, README | every option in the code is documented |
+| 16 | `task/16-releases` | version, changelog, CI and release workflow | a tag creates a release with a tarball |
 
 ## Needs manual testing
 
