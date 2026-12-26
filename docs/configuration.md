@@ -280,7 +280,9 @@ The type of the file is decided by its path. If it contains `.cube` or `.CUBE` (
 
 - They need a line `LUT_3D_SIZE` with 2 to 256 before the colors. One-dimensional tables (`LUT_1D_SIZE`) are not supported.
 - There is one color per line with three numbers, separated by spaces or tabs. Red changes fastest, then green, then blue.
-- The numbers have to be 0 to 1, values outside of that are limited to it. With `DOMAIN_MIN` and `DOMAIN_MAX`, they are divided by the difference of both, e.g. for tables from 0 to 255.
+- The numbers are the new colors and have to be 0 to 1, values outside of that are limited to it.
+- `DOMAIN_MIN` and `DOMAIN_MAX` with three numbers each, or `LUT_3D_INPUT_RANGE` with a minimum and a maximum for all channels, are the range of the original colors that the table covers. Without them, it is 0 to 1. Colors outside of the range get the values from the border of the table. The maximum has to be greater than the minimum.
+- Tables with colors in the units of the domain are supported too, e.g. both from 0 to 255. If the domain has a maximum above 2 and the table a number above 2, the table covers the original colors from 0 to 1, and its numbers are scaled from the domain to 0 to 1.
 - `TITLE`, comments with `#` at the beginning of a line and all other lines with text are ignored.
 
 The colors are stored with 8 bits per channel. If the file can't be used, the reason is shown in the overlay and in the log.

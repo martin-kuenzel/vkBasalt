@@ -1,5 +1,6 @@
 #include "effect_lut.hpp"
 
+#include <array>
 #include <cstring>
 #include <memory>
 #include <stdexcept>
@@ -60,20 +61,29 @@ namespace vkBasalt
                                          + ", the width has to be the square of the height");
         }
 
-        std::vector<VkSpecializationMapEntry> specMapEntrys(2);
+        // images use the defaults of lutCube for the input
+        struct
+        {
+            int32_t              size;
+            int32_t              flipGB;
+            std::array<float, 3> inputMin;
+            std::array<float, 3> inputScale;
+        } specData = {height, usingPNG, lutCube.inputMin, lutCube.inputScale};
+
+        // every value has 4 bytes
+        std::vector<VkSpecializationMapEntry> specMapEntrys(sizeof(specData) / 4);
         for (uint32_t i = 0; i < specMapEntrys.size(); i++)
         {
             specMapEntrys[i].constantID = i;
-            specMapEntrys[i].offset     = sizeof(int32_t) * i;
-            specMapEntrys[i].size       = sizeof(int32_t);
+            specMapEntrys[i].offset     = 4 * i;
+            specMapEntrys[i].size       = 4;
         }
-        std::vector<int32_t> specData = {height, usingPNG};
 
         VkSpecializationInfo fragmentSpecializationInfo;
         fragmentSpecializationInfo.mapEntryCount = specMapEntrys.size();
         fragmentSpecializationInfo.pMapEntries   = specMapEntrys.data();
-        fragmentSpecializationInfo.dataSize      = specMapEntrys.size() * sizeof(int32_t);
-        fragmentSpecializationInfo.pData         = specData.data();
+        fragmentSpecializationInfo.dataSize      = sizeof(specData);
+        fragmentSpecializationInfo.pData         = &specData;
 
         pVertexSpecInfo   = nullptr;
         pFragmentSpecInfo = &fragmentSpecializationInfo;
