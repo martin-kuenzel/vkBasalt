@@ -10,6 +10,7 @@ vkBasalt_src = [
     'config_file.cpp',
     'descriptor_set.cpp',
     'effect_cas.cpp',
+    'effect_catalog.cpp',
     'effect.cpp',
     'effect_deband.cpp',
     'effect_dls.cpp',

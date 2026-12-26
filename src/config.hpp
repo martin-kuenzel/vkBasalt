@@ -36,6 +36,8 @@ namespace vkBasalt
         void setOption(const std::string& option, const std::string& value);
         // Goes back to the value of the config file or the default if there is none
         void resetOption(const std::string& option);
+        // All options that are set, with their current values
+        std::map<std::string, std::string> getOptions() const;
         // The options that have another value than in the config file
         std::map<std::string, std::string> getChangedOptions() const;
         // Changes every time the value of an option changes

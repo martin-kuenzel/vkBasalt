@@ -32,6 +32,9 @@ namespace vkBasalt
         inline constexpr int32_t debandIterations            = 4;
     } // namespace defaults
 
+    // Whether it is an option of vkBasalt itself. Uniforms and shaders with these names would change something else.
+    bool isReservedOption(const std::string& name);
+
     // Describes an option of an effect that can be changed while the game is running
     struct EffectSetting
     {

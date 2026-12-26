@@ -66,23 +66,22 @@ namespace vkBasalt
             }
             return result;
         }
-
-        // Uniforms with these names would change something else
-        bool isReservedOption(const std::string& name)
-        {
-            static const char* const reserved[] = {"effects",
-                                                   "disabledEffects",
-                                                   "enableOnLaunch",
-                                                   "toggleKey",
-                                                   "overlayKey",
-                                                   "overlayBlockInput",
-                                                   "depthCapture",
-                                                   "lutFile",
-                                                   "reshadeTexturePath",
-                                                   "reshadeIncludePath"};
-            return std::find(std::begin(reserved), std::end(reserved), name) != std::end(reserved);
-        }
     } // namespace
+
+    bool isReservedOption(const std::string& name)
+    {
+        static const char* const reserved[] = {"effects",
+                                               "disabledEffects",
+                                               "enableOnLaunch",
+                                               "toggleKey",
+                                               "overlayKey",
+                                               "overlayBlockInput",
+                                               "depthCapture",
+                                               "lutFile",
+                                               "reshadeTexturePath",
+                                               "reshadeIncludePath"};
+        return std::find(std::begin(reserved), std::end(reserved), name) != std::end(reserved);
+    }
 
     bool EffectSetting::hasRange() const
     {
