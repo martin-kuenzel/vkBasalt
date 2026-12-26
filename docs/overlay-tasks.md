@@ -11,7 +11,7 @@ effects on and off while the game is running, all at once or one by one.
 - **Dear ImGui** builds the widgets. Its stock Vulkan backend is not used, since a
   layer has to call the next layer through its own dispatch table. A small
   renderer based on the existing helpers replaces it.
-- **Every loaded effect gets a bypass.** The effects form a fixed chain of images.
+- **Every effect from `effects` gets a bypass.** They form a fixed chain of images.
   Turning an effect off replaces it with a copy from its input to its output, so
   nothing has to be recompiled or reallocated. Only the command buffers are
   recorded again. With no effect left, the existing "no effect" path is used.
@@ -69,6 +69,7 @@ goes to `main` through a pull request.
 | 14 | `task/14-load-on-demand` | turn on every effect in the overlay, "More effects" section, errors in the overlay | extras can be switched and saved without editing the config |
 | 15 | `task/15-docs` | reference of all options, build instructions, README | every option in the code is documented |
 | 16 | `task/16-releases` | version, changelog, CI and release workflow | a tag creates a release with a tarball |
+| 17 | `task/17-old-loaders` | query the surface functions in `vkCreateInstance`, later older loaders return the layer itself | no hang with loader 1.3.204 |
 
 ## Needs manual testing
 
@@ -78,3 +79,5 @@ These need real hardware or games and are not covered by the tasks above:
 - games through Proton/Wine (DXVK, vkd3d) and gamescope
 - 32 bit builds
 - HDR swapchains
+- "More effects" with swapchain images that are compressed by the driver, since `TRANSFER_SRC` is added to their usage
+- `Flair.fx`, which crashes in the code that lavapipe generates, although the validation layers report nothing

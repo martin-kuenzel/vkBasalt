@@ -123,10 +123,10 @@ The [END key](https://en.wikipedia.org/wiki/End_key) opens and closes an overlay
 - `Settings` below an effect contains its options, like the sharpness of `cas`. Changes are applied immediately, or as soon as the slider stops if that takes too long. `Reset` goes back to the values of the config file.
 - `Save` writes the changes to the config file, without it they are lost when the game is closed. Effects from `More effects` that are turned on are added to `effects`, so they are active at the next start. Comments and everything else in the file stay as they are. System-wide files are never changed, a copy in `~/.config` is created instead. See [Saving](docs/configuration.md#saving) for the details.
 
-The overlay can be used with the mouse, or with the arrow keys and space or enter if the game captures the mouse. To move a slider with the keyboard, press space or enter, change it with left and right and press space or enter again.
+The overlay can be used with the mouse, or with the arrow keys and space or enter if the game captures the mouse. Long lists scroll with the mouse wheel, unless `overlayBlockInput` is turned off, or with the scrollbar. In `More effects`, the letters lead to the first shader that starts with them. To move a slider with the keyboard, press space or enter, change it with left and right and press space or enter again.
 
 Good to know:
-- `More effects` are loaded when they are turned on, which causes a short stutter. They run after the effects from `effects`. As long as they are off, they don't cost anything.
+- `More effects` are loaded when they are turned on, which causes a short stutter. They run after the effects from `effects`. As long as they are off, they don't cost anything, except for some memory: those that were turned off stay loaded until another one is loaded, so that you can compare the image quickly.
 - If you want to turn an effect on without a stutter or at a certain position in the order, add it to `effects` and `disabledEffects`:
 
   ```ini
