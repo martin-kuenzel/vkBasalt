@@ -200,6 +200,16 @@ namespace vkBasalt
         return *(void**) inst;
     }
 
+    // The surface functions belong to extensions that may not be enabled, so they aren't part of the dispatch table.
+    // They have to be queried in vkCreateInstance: later, older loaders (e.g. 1.3.204) return the start of the chain, which is this layer.
+    std::unordered_map<void*, std::unordered_map<std::string, PFN_vkVoidFunction>> surfaceFunctionMap;
+
+    template<typename FunctionType>
+    FunctionType getNextInstanceFunction(VkInstance instance, const char* name)
+    {
+        return (FunctionType) surfaceFunctionMap[GetKey(instance)][name];
+    }
+
     VkResult VKAPI_CALL vkBasalt_CreateInstance(const VkInstanceCreateInfo*  pCreateInfo,
                                                 const VkAllocationCallbacks* pAllocator,
                                                 VkInstance*                  pInstance)
@@ -259,6 +269,8 @@ namespace vkBasalt
         {
             scoped_lock l(globalLock);
             instanceDispatchMap[GetKey(*pInstance)] = dispatchTable;
+            for (const char* name : {"vkCreateXlibSurfaceKHR", "vkCreateXcbSurfaceKHR", "vkDestroySurfaceKHR"})
+                surfaceFunctionMap[GetKey(*pInstance)][name] = gpa(*pInstance, name);
             instanceMap[GetKey(*pInstance)]         = *pInstance;
             instanceVersionMap[GetKey(*pInstance)]  = modifiedCreateInfo.pApplicationInfo->apiVersion;
         }
@@ -280,15 +292,9 @@ namespace vkBasalt
         dispatchTable.DestroyInstance(instance, pAllocator);
 
         instanceDispatchMap.erase(GetKey(instance));
+        surfaceFunctionMap.erase(GetKey(instance));
         instanceMap.erase(GetKey(instance));
         instanceVersionMap.erase(GetKey(instance));
-    }
-
-    // The surface functions belong to extensions that may not be enabled, so they aren't part of the dispatch table
-    template<typename FunctionType>
-    FunctionType getNextInstanceFunction(VkInstance instance, const char* name)
-    {
-        return (FunctionType) instanceDispatchMap[GetKey(instance)].GetInstanceProcAddr(instance, name);
     }
 
     // The create infos are opaque here, because the X11 headers conflict with the rest of the code
