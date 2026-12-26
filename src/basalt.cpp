@@ -616,6 +616,12 @@ namespace vkBasalt
 
         pLogicalSwapchain->fakeImages =
             createFakeSwapchainImages(pLogicalDevice, pLogicalSwapchain->swapchainCreateInfo, fakeImageCount, pLogicalSwapchain->fakeImageMemory);
+        if (pLogicalSwapchain->fakeImages.empty())
+        {
+            Logger::err("there is not enough graphics memory for the images of the effects");
+            pLogicalSwapchain->imageCount = 0;
+            return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+        }
         Logger::debug("created fake swapchain images");
 
         for (uint32_t i = 0; i < effectStrings.size(); i++)

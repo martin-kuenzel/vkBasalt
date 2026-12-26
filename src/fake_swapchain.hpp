@@ -13,6 +13,7 @@
 
 namespace vkBasalt
 {
+    // Returns no images if there is not enough memory
     std::vector<VkImage> createFakeSwapchainImages(LogicalDevice*           pLogicalDevice,
                                                    VkSwapchainCreateInfoKHR swapchainCreateInfo,
                                                    uint32_t                 count,

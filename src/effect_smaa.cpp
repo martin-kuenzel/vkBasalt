@@ -1,6 +1,7 @@
 #include "effect_smaa.hpp"
 
 #include <cstring>
+#include <stdexcept>
 
 #include "image_view.hpp"
 #include "descriptor_set.hpp"
@@ -45,20 +46,6 @@ namespace vkBasalt
                                                                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                                                                imageMemory);
 
-        edgeImages  = std::vector<VkImage>(edgeAndBlendImages.begin(), edgeAndBlendImages.begin() + edgeAndBlendImages.size() / 2);
-        blendImages = std::vector<VkImage>(edgeAndBlendImages.begin() + edgeAndBlendImages.size() / 2, edgeAndBlendImages.end());
-
-        inputImageViews = createImageViews(pLogicalDevice, format, inputImages);
-        Logger::debug("created input ImageViews");
-        edgeImageViews = createImageViews(pLogicalDevice, VK_FORMAT_B8G8R8A8_UNORM, edgeImages);
-        Logger::debug("created edge  ImageViews");
-        blendImageViews = createImageViews(pLogicalDevice, VK_FORMAT_B8G8R8A8_UNORM, blendImages);
-        Logger::debug("created blend ImageViews");
-        outputImageViews = createImageViews(pLogicalDevice, format, outputImages);
-        Logger::debug("created output ImageViews");
-        sampler = createSampler(pLogicalDevice);
-        Logger::debug("created sampler");
-
         VkExtent3D areaImageExtent = {AREATEX_WIDTH, AREATEX_HEIGHT, 1};
 
         areaImage = createImages(pLogicalDevice,
@@ -79,9 +66,36 @@ namespace vkBasalt
                                    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                                    searchMemory)[0];
 
-        uploadToImage(pLogicalDevice, areaImage, areaImageExtent, AREATEX_SIZE, areaTexBytes);
+        if (!edgeAndBlendImages[0] || !areaImage || !searchImage
+            || !uploadToImage(pLogicalDevice, areaImage, areaImageExtent, AREATEX_SIZE, areaTexBytes)
+            || !uploadToImage(pLogicalDevice, searchImage, searchImageExtent, SEARCHTEX_SIZE, searchTexBytes))
+        {
+            // the destructor isn't called if the constructor fails
+            edgeAndBlendImages.insert(edgeAndBlendImages.end(), {areaImage, searchImage});
+            for (VkImage image : edgeAndBlendImages)
+            {
+                pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, image, nullptr);
+            }
+            for (VkDeviceMemory memory : {imageMemory, areaMemory, searchMemory})
+            {
+                pLogicalDevice->vkd.FreeMemory(pLogicalDevice->device, memory, nullptr);
+            }
+            throw std::runtime_error("there is not enough graphics memory");
+        }
 
-        uploadToImage(pLogicalDevice, searchImage, searchImageExtent, SEARCHTEX_SIZE, searchTexBytes);
+        edgeImages  = std::vector<VkImage>(edgeAndBlendImages.begin(), edgeAndBlendImages.begin() + edgeAndBlendImages.size() / 2);
+        blendImages = std::vector<VkImage>(edgeAndBlendImages.begin() + edgeAndBlendImages.size() / 2, edgeAndBlendImages.end());
+
+        inputImageViews = createImageViews(pLogicalDevice, format, inputImages);
+        Logger::debug("created input ImageViews");
+        edgeImageViews = createImageViews(pLogicalDevice, VK_FORMAT_B8G8R8A8_UNORM, edgeImages);
+        Logger::debug("created edge  ImageViews");
+        blendImageViews = createImageViews(pLogicalDevice, VK_FORMAT_B8G8R8A8_UNORM, blendImages);
+        Logger::debug("created blend ImageViews");
+        outputImageViews = createImageViews(pLogicalDevice, format, outputImages);
+        Logger::debug("created output ImageViews");
+        sampler = createSampler(pLogicalDevice);
+        Logger::debug("created sampler");
 
         areaImageView = createImageViews(pLogicalDevice, VK_FORMAT_R8G8_UNORM, std::vector<VkImage>(1, areaImage))[0];
         Logger::debug("after creating area ImageView");

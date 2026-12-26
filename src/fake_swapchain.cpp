@@ -44,11 +44,28 @@ namespace vkBasalt
         imageCreateInfo.pQueueFamilyIndices   = swapchainCreateInfo.pQueueFamilyIndices;
         imageCreateInfo.initialLayout         = VK_IMAGE_LAYOUT_UNDEFINED;
 
+        deviceMemory = VK_NULL_HANDLE;
+
+        auto destroyImages = [&]() {
+            for (VkImage image : fakeImages)
+            {
+                pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, image, nullptr);
+            }
+            pLogicalDevice->vkd.FreeMemory(pLogicalDevice->device, deviceMemory, nullptr);
+            deviceMemory = VK_NULL_HANDLE;
+        };
+
         VkResult result;
         for (uint32_t i = 0; i < count; i++)
         {
             result = pLogicalDevice->vkd.CreateImage(pLogicalDevice->device, &imageCreateInfo, nullptr, &(fakeImages[i]));
             ASSERT_VULKAN(result);
+            if (result != VK_SUCCESS)
+            {
+                fakeImages[i] = VK_NULL_HANDLE;
+                destroyImages();
+                return {};
+            }
         }
 
         // Allocate a bunch of memory for all images at one
@@ -72,11 +89,22 @@ namespace vkBasalt
 
         result = pLogicalDevice->vkd.AllocateMemory(pLogicalDevice->device, &memoryAllocateInfo, nullptr, &deviceMemory);
         ASSERT_VULKAN(result);
+        if (result != VK_SUCCESS)
+        {
+            deviceMemory = VK_NULL_HANDLE;
+            destroyImages();
+            return {};
+        }
 
         for (uint32_t i = 0; i < count; i++)
         {
             result = pLogicalDevice->vkd.BindImageMemory(pLogicalDevice->device, fakeImages[i], deviceMemory, memoryRequirements.size * i);
             ASSERT_VULKAN(result);
+            if (result != VK_SUCCESS)
+            {
+                destroyImages();
+                return {};
+            }
         }
         return fakeImages;
     }
