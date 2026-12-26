@@ -28,7 +28,8 @@ namespace vkBasalt
     bool uploadToImage(
         LogicalDevice* pLogicalDevice, VkImage image, VkExtent3D extent, uint32_t size, const unsigned char* writeData, uint32_t mipLevels = 1);
 
-    void changeImageLayout(LogicalDevice* pLogicalDevice, std::vector<VkImage> images, uint32_t mipLevels = 1);
+    // Makes the images black and ready to be read by shaders, they need the usage VK_IMAGE_USAGE_TRANSFER_DST_BIT
+    void clearImages(LogicalDevice* pLogicalDevice, std::vector<VkImage> images, uint32_t mipLevels = 1);
 
     void generateMipMaps(LogicalDevice* pLogicalDevice, VkCommandBuffer commandBuffer, VkImage image, VkExtent3D extent, uint32_t mipLevels);
 } // namespace vkBasalt

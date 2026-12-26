@@ -27,6 +27,8 @@ The first version of the fork. Existing config files continue to work.
   open. Raw input and gamepads can't be blocked.
 - Documentation of all options in `docs/configuration.md` and build instructions for Debian, Ubuntu and Arch Linux
   in `docs/building.md`.
+- `vkbasalt-shader-check`, a program that checks which ReShade shaders work on this machine, see
+  `docs/shader-check.md`.
 - Release tarballs with the 64 bit and the 32 bit library that can be extracted into any prefix.
 - Unit tests, `meson test` runs them.
 
@@ -40,6 +42,7 @@ The first version of the fork. Existing config files continue to work.
 - More ReShade shaders work, among them CAS, Deband, GloomAO, PD80_01A_RT_Correct_Contrast, PD80_01B_RT_Correct_Color, qUINT_deband,
   RadiantGI and Smart_Sharp.
 - An effect always waits until the one before it is finished.
+- ReShade shaders that read their last frame, e.g. PD80_01B_RT_Correct_Color, could stay black until the next start.
 - No crash if `DISPLAY` is set but the X server can't be reached.
 - No crash if `HOME` is not set.
 - Config files with Windows line endings are read correctly.
