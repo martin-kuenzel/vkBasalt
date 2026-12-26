@@ -1418,7 +1418,7 @@ private:
 	id   emit_constant(const type &type, uint32_t value)
 	{
 		// Create a constant value of the specified type
-		constant data;
+		constant data = {}; // vkBasalt: emit_constant compares all components, also the unused ones
 		for (unsigned int i = 0; i < type.components(); ++i)
 			if (type.is_integral())
 				data.as_uint[i] = value;
