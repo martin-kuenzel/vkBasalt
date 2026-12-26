@@ -101,7 +101,7 @@ It needs the glibc of your own distro then.
 gh release download vX.Y.Z --repo martin-kuenzel/vkBasalt --dir release && cd release
 sha256sum --check SHA256SUMS
 mkdir -p ~/.local && tar -xzf vkBasalt-X.Y.Z-x86_64.tar.gz -C ~/.local
-VK_LOADER_DEBUG=layer ENABLE_VKBASALT=1 vkcube 2>&1 | grep -i vkbasalt
+VK_LOADER_DEBUG=layer vkcube 2>&1 | grep -i vkbasalt
 ```
 
 The output has to contain `Insert instance layer "VK_LAYER_VKBASALT_post_processing"` with a path in `~/.local`.

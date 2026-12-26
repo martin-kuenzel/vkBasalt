@@ -25,6 +25,9 @@ The first version of the fork. Existing config files continue to work.
 - `disabledEffects` option for effects that are turned off at launch.
 - `overlayBlockInput` option. By default, mouse and keyboard input is kept away from the game while the overlay is
   open. Raw input and gamepads can't be blocked.
+- `autoActivate` option. With `False`, vkBasalt is only active in programs that are started with `ENABLE_VKBASALT=1`.
+- Desktop notifications about problems, e.g. an invalid value in the config file or an effect that doesn't work. They need `notify-send` or
+  `gdbus` and can be turned off with `VKBASALT_NOTIFY=0`.
 - Documentation of all options in `docs/configuration.md` and build instructions for Debian, Ubuntu and Arch Linux
   in `docs/building.md`.
 - `vkbasalt-shader-check`, a program that checks which ReShade shaders work on this machine, see
@@ -34,10 +37,17 @@ The first version of the fork. Existing config files continue to work.
 
 ### Changed
 
+- vkBasalt is active in every program that uses Vulkan, `ENABLE_VKBASALT=1` is no longer needed. `DISABLE_VKBASALT=1` turns it off
+  for a program, `autoActivate = False` for all that are started without `ENABLE_VKBASALT=1`.
+- Only warnings and errors are logged by default. `VKBASALT_LOG_LEVEL=info` shows the used config file and options as before.
+- The file in `VKBASALT_LOG_FILE` is only created if there is something to log. If that isn't possible, the log goes to stderr.
 - The version number follows Semantic Versioning and is defined in `meson.build`.
 
 ### Fixed
 
+- Problems with vkBasalt no longer affect the program. Effects that don't work are skipped, and if nothing else is possible the original
+  image is shown.
+- A directory with the name of a config file is skipped instead of being used as an empty file.
 - ReShade shaders that can't be compiled and missing textures no longer crash or hang the game. The overlay shows the reason.
 - More ReShade shaders work, among them CAS, Deband, GloomAO, PD80_01A_RT_Correct_Contrast, PD80_01B_RT_Correct_Color, qUINT_deband,
   RadiantGI and Smart_Sharp.

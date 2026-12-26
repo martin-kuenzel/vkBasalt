@@ -175,14 +175,14 @@ Meson still reports `x86_64` as the host machine, that is fine. `-msse2 -mfpmath
 ## Checking the installation
 
 ```
-ENABLE_VKBASALT=1 vkcube
+VKBASALT_LOG_LEVEL=info vkcube
 ```
 
-The terminal has to show messages that start with `vkBasalt`, at least one of these:
+vkBasalt is active in every Vulkan program, but without `VKBASALT_LOG_LEVEL=info` it only logs problems. The terminal has to show messages that start with `vkBasalt`, at least one of these:
 
 ```
 vkBasalt info:  config file: /home/user/.config/vkBasalt/vkBasalt.conf
-vkBasalt err:   no good config file
+vkBasalt info:  no config file found, using the defaults
 ```
 
 The second one only means that there is no config file yet, `cas` is used then. For a first config, copy the example:
@@ -195,10 +195,10 @@ cp config/vkBasalt.conf ~/.config/vkBasalt/
 If there is no message, ask the loader for the reason:
 
 ```
-VK_LOADER_DEBUG=error,layer ENABLE_VKBASALT=1 vkcube 2>&1 | grep -i basalt
+VK_LOADER_DEBUG=error,layer vkcube 2>&1 | grep -i basalt
 ```
 
-`vulkaninfo --summary` lists `VK_LAYER_VKBASALT_post_processing` if the loader has found the JSON file. It does so even if vkBasalt isn't enabled or the library is missing, so that alone doesn't prove that it works.
+`vulkaninfo --summary` lists `VK_LAYER_VKBASALT_post_processing` if the loader has found the JSON file. It does so even if vkBasalt is turned off with `DISABLE_VKBASALT` or the library is missing, so that alone doesn't prove that it works.
 
 The architecture of a library is shown by `file`, e.g. `file ~/.local/lib/*/vkbasalt/libvkbasalt.so`.
 
@@ -249,7 +249,7 @@ ninja -C builddir.32 uninstall
 
 Use `sudo` if you installed with it. This needs the build directory that was used for the installation. Otherwise delete `libvkbasalt.so`, `bin/vkbasalt-shader-check` and `share/vulkan/implicit_layer.d/vkBasalt.json` in the prefix. The config file is kept.
 
-To only turn vkBasalt off, don't set `ENABLE_VKBASALT`.
+To only turn vkBasalt off, set `DISABLE_VKBASALT=1` for a program, or use the option `autoActivate = False` for all of them. See [Usage](../README.md#usage).
 
 ## Common errors
 
@@ -265,5 +265,5 @@ To only turn vkBasalt off, don't set `ENABLE_VKBASALT`.
 | `libvkbasalt.so: cannot open shared object file` with `VK_LOADER_DEBUG=error` | the linker doesn't find the library. Use `-Dappend_libdir_vkbasalt=true`, or run `sudo ldconfig` after installing to `/usr/local`. |
 | `libvkbasalt.so: wrong ELF class` | harmless if the library for the game's architecture is found as well, otherwise it is missing or `--libdir` is wrong |
 | nothing happens in a certain game | It is probably a 32 bit game and the [32 bit library](#32-bit) is missing. |
-| nothing happens in any game | `ENABLE_VKBASALT` has to be exactly `1`, and `DISABLE_VKBASALT` must not be set. |
+| nothing happens in any game | `DISABLE_VKBASALT` must not be set, not even to `0`. With `autoActivate = False` in the config file, `ENABLE_VKBASALT` has to be exactly `1`. |
 | the overlay doesn't open | The package of the distro is still installed, or there is no X11 or XWayland. |
