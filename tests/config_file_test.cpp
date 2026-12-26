@@ -1,6 +1,6 @@
 #include "config_file.hpp"
 #include "config.hpp"
-#include "comma_locale.hpp"
+#include "game_locale.hpp"
 
 #include <cstdlib>
 #include <filesystem>

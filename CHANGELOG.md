@@ -47,6 +47,7 @@ The first version of the fork. Existing config files continue to work.
 - No crash if `HOME` is not set.
 - Config files with Windows line endings are read correctly.
 - `.cube` files are read correctly if the game uses a language with a decimal comma. All colors were rounded down to 0 or 1.
+- ReShade shaders work if the game uses the Turkish language. Names like `SV_Position` or `Point` were not recognized.
 - `deband` uses `debandMaxdiff` as documented, it was more than four times too high. The picture changes slightly, a bit more
   detail is kept.
 - `dlsDenoise` had no effect, and its values were calculated wrong. With the default options, the picture of `dls` changes slightly at most.
