@@ -1,5 +1,5 @@
 #include "lut_cube.hpp"
-#include "comma_locale.hpp"
+#include "game_locale.hpp"
 
 #include <array>
 #include <cstdlib>

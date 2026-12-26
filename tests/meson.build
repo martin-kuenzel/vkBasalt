@@ -22,6 +22,11 @@ test('input_grab', executable('input_grab_test', 'input_grab_test.cpp', '../src/
     include_directories : include_directories('../src'),
     build_by_default : false))
 
+test('shader_compiler', executable('shader_compiler_test', 'shader_compiler_test.cpp',
+    include_directories : include_directories('../src'),
+    dependencies : reshade_dep,
+    build_by_default : false))
+
 if get_option('with_tools')
     test('shader_check', import('python').find_installation('python3'),
         args : [files('shader_check_test.py'), shader_check, meson.current_source_dir() / 'shaders'],

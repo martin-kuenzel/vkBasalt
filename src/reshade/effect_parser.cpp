@@ -10,6 +10,12 @@
 #include <algorithm>
 #include <functional>
 
+// vkBasalt: toupper depends on the locale of the game, in a Turkish one 'i' doesn't become 'I'
+static char to_upper(char c)
+{
+	return c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
+}
+
 struct on_scope_exit
 {
 	template <typename F>
@@ -2253,7 +2259,7 @@ bool reshadefx::parser::parse_struct()
 
 				member.semantic = std::move(_token.literal_as_string);
 				// Make semantic upper case to simplify comparison later on
-				std::transform(member.semantic.begin(), member.semantic.end(), member.semantic.begin(), [](char c) { return static_cast<char>(toupper(c)); });
+				std::transform(member.semantic.begin(), member.semantic.end(), member.semantic.begin(), to_upper);
 			}
 
 			// Save member name and type for book keeping
@@ -2380,7 +2386,7 @@ bool reshadefx::parser::parse_function(type type, std::string name)
 
 			param.semantic = std::move(_token.literal_as_string);
 			// Make semantic upper case to simplify comparison later on
-			std::transform(param.semantic.begin(), param.semantic.end(), param.semantic.begin(), [](char c) { return static_cast<char>(toupper(c)); });
+			std::transform(param.semantic.begin(), param.semantic.end(), param.semantic.begin(), to_upper);
 
 			if (param.type.is_integral() && !param.type.has(type::q_nointerpolation) &&
 				param.semantic.compare(0, 3, "SV_") != 0)
@@ -2406,7 +2412,7 @@ bool reshadefx::parser::parse_function(type type, std::string name)
 
 		info.return_semantic = std::move(_token.literal_as_string);
 		// Make semantic upper case to simplify comparison later on
-		std::transform(info.return_semantic.begin(), info.return_semantic.end(), info.return_semantic.begin(), [](char c) { return static_cast<char>(toupper(c)); });
+		std::transform(info.return_semantic.begin(), info.return_semantic.end(), info.return_semantic.begin(), to_upper);
 	}
 
 	// Check if this is a function declaration without a body
@@ -2507,7 +2513,7 @@ bool reshadefx::parser::parse_variable(type type, std::string name, bool global)
 		semantic = std::move(_token.literal_as_string);
 
 		// Make semantic upper case to simplify comparison later on
-		std::transform(semantic.begin(), semantic.end(), semantic.begin(), [](char c) { return static_cast<char>(toupper(c)); });
+		std::transform(semantic.begin(), semantic.end(), semantic.begin(), to_upper);
 	}
 	else
 	{
@@ -2570,7 +2576,7 @@ bool reshadefx::parser::parse_variable(type type, std::string name, bool global)
 				if (accept(tokenid::identifier)) // Handle special enumeration names for property values
 				{
 					// Transform identifier to uppercase to do case-insensitive comparison
-					std::transform(_token.literal_as_string.begin(), _token.literal_as_string.end(), _token.literal_as_string.begin(), [](char c) { return static_cast<char>(toupper(c)); });
+					std::transform(_token.literal_as_string.begin(), _token.literal_as_string.end(), _token.literal_as_string.begin(), to_upper);
 
 					static const std::unordered_map<std::string, uint32_t> s_values = {
 						{ "NONE", 0 }, { "POINT", 0 },
@@ -2893,7 +2899,7 @@ bool reshadefx::parser::parse_technique_pass(pass_info &info)
 			if (accept(tokenid::identifier)) // Handle special enumeration names for pass states
 			{
 				// Transform identifier to uppercase to do case-insensitive comparison
-				std::transform(_token.literal_as_string.begin(), _token.literal_as_string.end(), _token.literal_as_string.begin(), [](char c) { return static_cast<char>(toupper(c)); });
+				std::transform(_token.literal_as_string.begin(), _token.literal_as_string.end(), _token.literal_as_string.begin(), to_upper);
 
 				static const std::unordered_map<std::string, uint32_t> s_enum_values = {
 					{ "NONE", 0 }, { "ZERO", 0 }, { "ONE", 1 },
