@@ -91,23 +91,6 @@ static module compile()
     return result;
 }
 
-// Built-in variables, locations and so on, in the order of the module and without the ids.
-// The complete code can't be compared, the compiler doesn't always reuse equal constants.
-static std::vector<uint32_t> getDecorations(const module& module)
-{
-    constexpr uint32_t    opDecorate = 71;
-    std::vector<uint32_t> result;
-    for (size_t i = 5; i < module.spirv.size();)
-    {
-        size_t length = module.spirv[i] >> 16;
-        CHECK(length > 0 && i + length <= module.spirv.size());
-        if ((module.spirv[i] & 0xFFFF) == opDecorate)
-            result.insert(result.end(), module.spirv.begin() + i + 2, module.spirv.begin() + i + length);
-        i += length;
-    }
-    return result;
-}
-
 static void checkNames(const module& module)
 {
     CHECK(module.textures.size() == 2 && module.textures[0].semantic == "COLOR" && module.textures[1].semantic == "IMAGE");
@@ -126,7 +109,7 @@ static void testTurkishLocale(const module& expected)
     TurkishLocale locale;
     module        turkish = compile();
     checkNames(turkish);
-    CHECK(!getDecorations(expected).empty() && getDecorations(turkish) == getDecorations(expected));
+    CHECK(!expected.spirv.empty() && turkish.spirv == expected.spirv);
 }
 
 int main()
