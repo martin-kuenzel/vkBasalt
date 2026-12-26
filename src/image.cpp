@@ -2,6 +2,7 @@
 #include "memory.hpp"
 #include "buffer.hpp"
 #include "format.hpp"
+#include "util.hpp"
 
 namespace vkBasalt
 {
@@ -29,7 +30,7 @@ namespace vkBasalt
 
         VkImageCreateInfo imageCreateInfo;
         imageCreateInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-        imageCreateInfo.pNext = (unormFormat == srgbFormat) ? nullptr : &imageFormatListCreateInfo;
+        imageCreateInfo.pNext = (unormFormat == srgbFormat || !pLogicalDevice->supportsImageFormatList) ? nullptr : &imageFormatListCreateInfo;
         imageCreateInfo.flags = (unormFormat == srgbFormat) ? 0 : VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
         if (extent.depth == 1)
         {
@@ -51,62 +52,58 @@ namespace vkBasalt
         imageCreateInfo.pQueueFamilyIndices   = nullptr; // Don't care
         imageCreateInfo.initialLayout         = VK_IMAGE_LAYOUT_UNDEFINED;
 
-        auto destroyImages = [&]() {
+        imageMemory = VK_NULL_HANDLE;
+
+        VkDeviceMemory newMemory = VK_NULL_HANDLE;
+        try
+        {
+            for (uint32_t i = 0; i < count; i++)
+            {
+                VkImage  image;
+                VkResult result = pLogicalDevice->vkd.CreateImage(pLogicalDevice->device, &imageCreateInfo, nullptr, &image);
+                ASSERT_VULKAN(result);
+                images[i] = image;
+            }
+
+            // Allocate a bunch of memory for all images at one
+            VkMemoryRequirements memoryRequirements;
+            pLogicalDevice->vkd.GetImageMemoryRequirements(pLogicalDevice->device, images[0], &memoryRequirements);
+
+            if (memoryRequirements.size % memoryRequirements.alignment != 0)
+            {
+                memoryRequirements.size = (memoryRequirements.size / memoryRequirements.alignment + 1) * memoryRequirements.alignment;
+            }
+
+            VkMemoryAllocateInfo memoryAllocateInfo;
+            memoryAllocateInfo.sType           = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+            memoryAllocateInfo.pNext           = nullptr;
+            memoryAllocateInfo.allocationSize  = memoryRequirements.size * count;
+            memoryAllocateInfo.memoryTypeIndex = findMemoryTypeIndex(pLogicalDevice, memoryRequirements.memoryTypeBits, properties);
+
+            VkDeviceMemory memory;
+            VkResult       result = pLogicalDevice->vkd.AllocateMemory(pLogicalDevice->device, &memoryAllocateInfo, nullptr, &memory);
+            ASSERT_VULKAN(result);
+            newMemory = memory;
+
+            for (uint32_t i = 0; i < count; i++)
+            {
+                result = pLogicalDevice->vkd.BindImageMemory(pLogicalDevice->device, images[i], newMemory, memoryRequirements.size * i);
+                ASSERT_VULKAN(result);
+            }
+        }
+        catch (const std::exception& e)
+        {
+            Logger::err(std::string("failed to create images: ") + e.what());
             for (VkImage& image : images)
             {
                 pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, image, nullptr);
                 image = VK_NULL_HANDLE;
             }
-        };
-
-        imageMemory = VK_NULL_HANDLE;
-
-        VkResult result;
-        for (uint32_t i = 0; i < count; i++)
-        {
-            result = pLogicalDevice->vkd.CreateImage(pLogicalDevice->device, &imageCreateInfo, nullptr, &(images[i]));
-            ASSERT_VULKAN(result);
-            if (result != VK_SUCCESS)
-            {
-                images[i] = VK_NULL_HANDLE;
-                destroyImages();
-                return images;
-            }
-        }
-        // Allocate a bunch of memory for all images at one
-        VkMemoryRequirements memoryRequirements;
-        pLogicalDevice->vkd.GetImageMemoryRequirements(pLogicalDevice->device, images[0], &memoryRequirements);
-
-        if (memoryRequirements.size % memoryRequirements.alignment != 0)
-        {
-            memoryRequirements.size = (memoryRequirements.size / memoryRequirements.alignment + 1) * memoryRequirements.alignment;
-        }
-
-        VkMemoryAllocateInfo memoryAllocateInfo;
-        memoryAllocateInfo.sType           = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-        memoryAllocateInfo.pNext           = nullptr;
-        memoryAllocateInfo.allocationSize  = memoryRequirements.size * count;
-        memoryAllocateInfo.memoryTypeIndex = findMemoryTypeIndex(pLogicalDevice, memoryRequirements.memoryTypeBits, properties);
-
-        result = pLogicalDevice->vkd.AllocateMemory(pLogicalDevice->device, &memoryAllocateInfo, nullptr, &imageMemory);
-        ASSERT_VULKAN(result);
-        if (result != VK_SUCCESS)
-        {
-            imageMemory = VK_NULL_HANDLE;
-            destroyImages();
+            pLogicalDevice->vkd.FreeMemory(pLogicalDevice->device, newMemory, nullptr);
             return images;
         }
 
-        for (uint32_t i = 0; i < count; i++)
-        {
-            result = pLogicalDevice->vkd.BindImageMemory(pLogicalDevice->device, images[i], imageMemory, memoryRequirements.size * i);
-            ASSERT_VULKAN(result);
-            if (result != VK_SUCCESS)
-            {
-                destroyImages();
-                return images;
-            }
-        }
+        imageMemory = newMemory;
         return images;
     }
 
@@ -124,16 +121,14 @@ namespace vkBasalt
                           stagingBuffer,
                           stagingMemory))
             return false;
+        ScopeGuard freeStagingBuffer([&]() {
+            pLogicalDevice->vkd.FreeMemory(pLogicalDevice->device, stagingMemory, nullptr);
+            pLogicalDevice->vkd.DestroyBuffer(pLogicalDevice->device, stagingBuffer, nullptr);
+        });
 
         void*    data;
         VkResult result = pLogicalDevice->vkd.MapMemory(pLogicalDevice->device, stagingMemory, 0, size, 0, &data);
         ASSERT_VULKAN(result);
-        if (result != VK_SUCCESS)
-        {
-            pLogicalDevice->vkd.FreeMemory(pLogicalDevice->device, stagingMemory, nullptr);
-            pLogicalDevice->vkd.DestroyBuffer(pLogicalDevice->device, stagingBuffer, nullptr);
-            return false;
-        }
         std::memcpy(data, writeData, size);
         pLogicalDevice->vkd.UnmapMemory(pLogicalDevice->device, stagingMemory);
 
@@ -145,7 +140,10 @@ namespace vkBasalt
         allocInfo.commandBufferCount = 1;
 
         VkCommandBuffer commandBuffer;
-        pLogicalDevice->vkd.AllocateCommandBuffers(pLogicalDevice->device, &allocInfo, &commandBuffer);
+        result = pLogicalDevice->vkd.AllocateCommandBuffers(pLogicalDevice->device, &allocInfo, &commandBuffer);
+        ASSERT_VULKAN(result);
+        ScopeGuard freeCommandBuffer(
+            [&]() { pLogicalDevice->vkd.FreeCommandBuffers(pLogicalDevice->device, pLogicalDevice->commandPool, 1, &commandBuffer); });
         // initialize dispatch table for commandBuffer since it is a dispatchable object
         initializeDispatchTable(commandBuffer, pLogicalDevice->device);
 
@@ -154,7 +152,8 @@ namespace vkBasalt
         beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
         beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 
-        pLogicalDevice->vkd.BeginCommandBuffer(commandBuffer, &beginInfo);
+        result = pLogicalDevice->vkd.BeginCommandBuffer(commandBuffer, &beginInfo);
+        ASSERT_VULKAN(result);
 
         VkImageMemoryBarrier memoryBarrier;
         memoryBarrier.sType                           = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -198,7 +197,8 @@ namespace vkBasalt
 
         generateMipMaps(pLogicalDevice, commandBuffer, image, extent, mipLevels);
 
-        pLogicalDevice->vkd.EndCommandBuffer(commandBuffer);
+        result = pLogicalDevice->vkd.EndCommandBuffer(commandBuffer);
+        ASSERT_VULKAN(result);
 
         VkSubmitInfo submitInfo = {};
 
@@ -206,12 +206,10 @@ namespace vkBasalt
         submitInfo.commandBufferCount = 1;
         submitInfo.pCommandBuffers    = &commandBuffer;
 
-        pLogicalDevice->vkd.QueueSubmit(pLogicalDevice->queue, 1, &submitInfo, VK_NULL_HANDLE);
-        pLogicalDevice->vkd.QueueWaitIdle(pLogicalDevice->queue);
-
-        pLogicalDevice->vkd.FreeCommandBuffers(pLogicalDevice->device, pLogicalDevice->commandPool, 1, &commandBuffer);
-        pLogicalDevice->vkd.FreeMemory(pLogicalDevice->device, stagingMemory, nullptr);
-        pLogicalDevice->vkd.DestroyBuffer(pLogicalDevice->device, stagingBuffer, nullptr);
+        result = pLogicalDevice->vkd.QueueSubmit(pLogicalDevice->queue, 1, &submitInfo, VK_NULL_HANDLE);
+        ASSERT_VULKAN(result);
+        result = pLogicalDevice->vkd.QueueWaitIdle(pLogicalDevice->queue);
+        ASSERT_VULKAN(result);
         return true;
     }
 
@@ -225,7 +223,10 @@ namespace vkBasalt
         allocInfo.commandBufferCount = 1;
 
         VkCommandBuffer commandBuffer;
-        pLogicalDevice->vkd.AllocateCommandBuffers(pLogicalDevice->device, &allocInfo, &commandBuffer);
+        VkResult        result = pLogicalDevice->vkd.AllocateCommandBuffers(pLogicalDevice->device, &allocInfo, &commandBuffer);
+        ASSERT_VULKAN(result);
+        ScopeGuard freeCommandBuffer(
+            [&]() { pLogicalDevice->vkd.FreeCommandBuffers(pLogicalDevice->device, pLogicalDevice->commandPool, 1, &commandBuffer); });
         // initialize dispatch table for commandBuffer since it is a dispatchable object
         initializeDispatchTable(commandBuffer, pLogicalDevice->device);
 
@@ -234,7 +235,8 @@ namespace vkBasalt
         beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
         beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 
-        pLogicalDevice->vkd.BeginCommandBuffer(commandBuffer, &beginInfo);
+        result = pLogicalDevice->vkd.BeginCommandBuffer(commandBuffer, &beginInfo);
+        ASSERT_VULKAN(result);
 
         VkImageMemoryBarrier memoryBarrier;
         memoryBarrier.sType               = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -273,17 +275,18 @@ namespace vkBasalt
                 commandBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 1, &memoryBarrier);
         }
 
-        pLogicalDevice->vkd.EndCommandBuffer(commandBuffer);
+        result = pLogicalDevice->vkd.EndCommandBuffer(commandBuffer);
+        ASSERT_VULKAN(result);
 
         VkSubmitInfo submitInfo       = {};
         submitInfo.sType              = VK_STRUCTURE_TYPE_SUBMIT_INFO;
         submitInfo.commandBufferCount = 1;
         submitInfo.pCommandBuffers    = &commandBuffer;
 
-        pLogicalDevice->vkd.QueueSubmit(pLogicalDevice->queue, 1, &submitInfo, VK_NULL_HANDLE);
-        pLogicalDevice->vkd.QueueWaitIdle(pLogicalDevice->queue);
-
-        pLogicalDevice->vkd.FreeCommandBuffers(pLogicalDevice->device, pLogicalDevice->commandPool, 1, &commandBuffer);
+        result = pLogicalDevice->vkd.QueueSubmit(pLogicalDevice->queue, 1, &submitInfo, VK_NULL_HANDLE);
+        ASSERT_VULKAN(result);
+        result = pLogicalDevice->vkd.QueueWaitIdle(pLogicalDevice->queue);
+        ASSERT_VULKAN(result);
     }
 
     void generateMipMaps(LogicalDevice* pLogicalDevice, VkCommandBuffer commandBuffer, VkImage image, VkExtent3D extent, uint32_t mipLevels)

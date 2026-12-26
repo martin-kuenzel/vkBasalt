@@ -7,7 +7,6 @@
 #include <mutex>
 #include <string>
 #include <memory>
-#include <functional>
 
 namespace vkBasalt
 {
@@ -27,7 +26,6 @@ namespace vkBasalt
 
     public:
         Logger();
-        ~Logger();
 
         static void trace(const std::string& message);
         static void debug(const std::string& message);
@@ -48,9 +46,12 @@ namespace vkBasalt
 
         std::mutex m_mutex;
 
-        std::unique_ptr<std::ostream, std::function<void(std::ostream*)>> m_outStream;
+        // Never deleted, every message is flushed. This keeps the logger usable in static destructors.
+        std::ostream* m_outStream = nullptr;
 
-        void emitMsg(LogLevel level, const std::string& message);
+        void emitMsg(LogLevel level, const std::string& message) noexcept;
+
+        bool openStream();
 
         static LogLevel getMinLogLevel();
 

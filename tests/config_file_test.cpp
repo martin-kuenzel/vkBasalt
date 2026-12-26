@@ -2,11 +2,13 @@
 #include "config.hpp"
 #include "game_locale.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <sstream>
 #include <stdexcept>
 
 #include <sys/stat.h>
@@ -298,8 +300,87 @@ static void testCommaLocale(const fs::path& directory)
         CHECK(saved.getOption<float>(name) == value);
 }
 
+// The user has to be told about problems, those are logged as errors
+static void testProblems(const fs::path& directory)
+{
+    std::ostringstream log;
+    std::streambuf*    pOldBuffer = std::cerr.rdbuf(log.rdbuf());
+
+    // runs the function and returns what it has logged
+    auto getLog = [&log](const auto& function) {
+        log.str("");
+        function();
+        return log.str();
+    };
+    auto isError = [](const std::string& text, const std::string& part) {
+        return text.starts_with("vkBasalt err:") && std::count(text.begin(), text.end(), '\n') == 1 && text.find(part) != std::string::npos;
+    };
+    std::string result[14];
+
+    fs::path file = directory / "problems" / "vkBasalt.conf";
+    fs::path user = directory / "problems" / "home" / ".config" / "vkBasalt" / "vkBasalt.conf";
+    fs::create_directories(user); // a directory, not a file
+    fs::current_path(directory / "problems");
+    unsetenv("XDG_CONFIG_HOME");
+    unsetenv("XDG_DATA_HOME");
+    unsetenv("VKBASALT_CONFIG_FILE");
+    unsetenv("HOME");
+
+    // no file is fine, the search continues after one that can't be read
+    result[0] = getLog([] { Config(); });
+    setenv("VKBASALT_CONFIG_FILE", "", 1);
+    result[1] = getLog([] { Config(); });
+    setenv("HOME", (directory / "problems" / "home").c_str(), 1);
+    result[2] = getLog([] { Config(); });
+
+    writeTestFile(file, "int = many\nfloat = 0,5\nbool = on\nshader = /path/shader.fx\nchanged = maybe\n");
+    setenv("VKBASALT_CONFIG_FILE", (directory / "missing.conf").c_str(), 1);
+    std::string found;
+    result[3] = getLog([&found] { found = Config().getOption<std::string>("int"); });
+    setenv("VKBASALT_CONFIG_FILE", file.c_str(), 1);
+
+    // invalid values, every problem is only reported once
+    Config  config;
+    int32_t intValue   = 0;
+    float   floatValue = 0.0f;
+    bool    boolValue  = false;
+    result[4]          = getLog([&] { intValue = config.getOption<int32_t>("int", 3); });
+    result[5]          = getLog([&] { floatValue = config.getOption<float>("float", 0.25f); });
+    result[6]          = getLog([&] { boolValue = config.getOption<bool>("bool", true); });
+    result[7]          = getLog([&] { Config(config).getOption<bool>("bool", true); });
+
+    // the path of a shader with the same name as its variable
+    result[8] = getLog([&] { config.getOption<float>("shader"); });
+
+    // The overlay sets a value for one shader, that is invalid for another one. Saving it doesn't make it a problem.
+    config.setOption("changed", "0.5");
+    result[9] = getLog([&] { config.getOption<bool>("changed"); });
+    config.save({{"additional", "x"}});
+    result[10] = getLog([&] { config.getOption<bool>("changed"); });
+    result[11] = getLog([&] { Config(config).getOption<int32_t>("additional"); });
+    // it is like any other value at the next start
+    result[12] = getLog([] { Config().getOption<bool>("changed"); });
+    result[13] = getLog([&] { config.getOption<bool>("autoActivate", true); });
+
+    std::cerr.rdbuf(pOldBuffer);
+
+    CHECK(result[0].empty() && result[1].empty() && result[13].empty());
+    CHECK(isError(result[2], "could not read the config file \"" + user.string() + "\""));
+    CHECK(isError(result[3], "could not read the config file \"" + (directory / "missing.conf").string() + "\"") && found == "many");
+    CHECK(isError(result[4], "invalid value \"many\" for the option int, it has to be an integer. Using the default") && intValue == 3);
+    CHECK(isError(result[5], "invalid value \"0,5\" for the option float, it has to be a number. Using the default") && floatValue == 0.25f);
+    CHECK(isError(result[6], "invalid value \"on\" for the option bool, it has to be true or false. Using the default") && boolValue);
+    CHECK(result[7].empty());
+    for (int i : {8, 9, 10, 11})
+        CHECK(result[i].starts_with("vkBasalt warn:") && result[i].find("vkBasalt err:") == std::string::npos);
+    CHECK(isError(result[12], "invalid value \"0.5\" for the option changed"));
+}
+
 int main()
 {
+    // the problems are caused on purpose
+    setenv("VKBASALT_NOTIFY", "0", 1);
+
     char name[] = "/tmp/config_file_test_XXXXXX";
     CHECK(mkdtemp(name));
     fs::path directory = fs::canonical(name);
@@ -309,6 +390,7 @@ int main()
     testFiles(directory);
     testConfig(directory);
     testCommaLocale(directory);
+    testProblems(directory);
 
     fs::current_path("/");
     fs::remove_all(directory);

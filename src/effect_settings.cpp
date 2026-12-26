@@ -70,7 +70,8 @@ namespace vkBasalt
 
     bool isReservedOption(const std::string& name)
     {
-        static const char* const reserved[] = {"effects",
+        static const char* const reserved[] = {"autoActivate",
+                                               "effects",
                                                "disabledEffects",
                                                "enableOnLaunch",
                                                "toggleKey",

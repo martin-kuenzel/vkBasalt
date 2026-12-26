@@ -26,7 +26,7 @@ namespace vkBasalt
                            VkExtent2D           imageExtent,
                            std::vector<VkImage> inputImages,
                            std::vector<VkImage> outputImages,
-                           Config*              pConfig)
+                           Config*              pConfig) : SmaaEffect()
     {
         Logger::debug("in creating SmaaEffect");
 
@@ -45,6 +45,9 @@ namespace vkBasalt
                                                                VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
                                                                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                                                                imageMemory);
+
+        edgeImages  = std::vector<VkImage>(edgeAndBlendImages.begin(), edgeAndBlendImages.begin() + edgeAndBlendImages.size() / 2);
+        blendImages = std::vector<VkImage>(edgeAndBlendImages.begin() + edgeAndBlendImages.size() / 2, edgeAndBlendImages.end());
 
         VkExtent3D areaImageExtent = {AREATEX_WIDTH, AREATEX_HEIGHT, 1};
 
@@ -66,25 +69,9 @@ namespace vkBasalt
                                    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                                    searchMemory)[0];
 
-        if (!edgeAndBlendImages[0] || !areaImage || !searchImage
-            || !uploadToImage(pLogicalDevice, areaImage, areaImageExtent, AREATEX_SIZE, areaTexBytes)
+        if (!edgeImages[0] || !areaImage || !searchImage || !uploadToImage(pLogicalDevice, areaImage, areaImageExtent, AREATEX_SIZE, areaTexBytes)
             || !uploadToImage(pLogicalDevice, searchImage, searchImageExtent, SEARCHTEX_SIZE, searchTexBytes))
-        {
-            // the destructor isn't called if the constructor fails
-            edgeAndBlendImages.insert(edgeAndBlendImages.end(), {areaImage, searchImage});
-            for (VkImage image : edgeAndBlendImages)
-            {
-                pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, image, nullptr);
-            }
-            for (VkDeviceMemory memory : {imageMemory, areaMemory, searchMemory})
-            {
-                pLogicalDevice->vkd.FreeMemory(pLogicalDevice->device, memory, nullptr);
-            }
             throw std::runtime_error("there is not enough graphics memory");
-        }
-
-        edgeImages  = std::vector<VkImage>(edgeAndBlendImages.begin(), edgeAndBlendImages.begin() + edgeAndBlendImages.size() / 2);
-        blendImages = std::vector<VkImage>(edgeAndBlendImages.begin() + edgeAndBlendImages.size() / 2, edgeAndBlendImages.end());
 
         inputImageViews = createImageViews(pLogicalDevice, format, inputImages);
         Logger::debug("created input ImageViews");
@@ -367,17 +354,26 @@ namespace vkBasalt
         pLogicalDevice->vkd.FreeMemory(pLogicalDevice->device, imageMemory, nullptr);
         pLogicalDevice->vkd.FreeMemory(pLogicalDevice->device, areaMemory, nullptr);
         pLogicalDevice->vkd.FreeMemory(pLogicalDevice->device, searchMemory, nullptr);
-        for (unsigned int i = 0; i < edgeFramebuffers.size(); i++)
+        for (auto framebuffers : {&edgeFramebuffers, &blendFramebuffers, &neignborFramebuffers})
         {
-            pLogicalDevice->vkd.DestroyFramebuffer(pLogicalDevice->device, edgeFramebuffers[i], nullptr);
-            pLogicalDevice->vkd.DestroyFramebuffer(pLogicalDevice->device, blendFramebuffers[i], nullptr);
-            pLogicalDevice->vkd.DestroyFramebuffer(pLogicalDevice->device, neignborFramebuffers[i], nullptr);
-            pLogicalDevice->vkd.DestroyImageView(pLogicalDevice->device, inputImageViews[i], nullptr);
-            pLogicalDevice->vkd.DestroyImageView(pLogicalDevice->device, edgeImageViews[i], nullptr);
-            pLogicalDevice->vkd.DestroyImageView(pLogicalDevice->device, blendImageViews[i], nullptr);
-            pLogicalDevice->vkd.DestroyImageView(pLogicalDevice->device, outputImageViews[i], nullptr);
-            pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, edgeImages[i], nullptr);
-            pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, blendImages[i], nullptr);
+            for (auto& framebuffer : *framebuffers)
+            {
+                pLogicalDevice->vkd.DestroyFramebuffer(pLogicalDevice->device, framebuffer, nullptr);
+            }
+        }
+        for (auto imageViews : {&inputImageViews, &edgeImageViews, &blendImageViews, &outputImageViews})
+        {
+            for (auto& imageView : *imageViews)
+            {
+                pLogicalDevice->vkd.DestroyImageView(pLogicalDevice->device, imageView, nullptr);
+            }
+        }
+        for (auto images : {&edgeImages, &blendImages})
+        {
+            for (auto& image : *images)
+            {
+                pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, image, nullptr);
+            }
         }
         Logger::debug("after DestroyImageView");
         pLogicalDevice->vkd.DestroyImageView(pLogicalDevice->device, areaImageView, nullptr);

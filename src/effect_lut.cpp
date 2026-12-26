@@ -27,8 +27,10 @@ namespace vkBasalt
                          VkExtent2D           imageExtent,
                          std::vector<VkImage> inputImages,
                          std::vector<VkImage> outputImages,
-                         Config*              pConfig)
+                         Config*              pConfig) : LutEffect()
     {
+        this->pLogicalDevice = pLogicalDevice;
+
         vertexCode   = full_screen_triangle_vert;
         fragmentCode = lut_frag;
 
@@ -99,12 +101,7 @@ namespace vkBasalt
                                 lutMemory)[0];
 
         if (!lutImage || !uploadToImage(pLogicalDevice, lutImage, lutImageExtent, height * height * height * 4, pixels))
-        {
-            // the destructor isn't called if the constructor fails
-            pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, lutImage, nullptr);
-            pLogicalDevice->vkd.FreeMemory(pLogicalDevice->device, lutMemory, nullptr);
             throw std::runtime_error("there is not enough graphics memory for the lut");
-        }
 
         lutImageView = createImageViews(pLogicalDevice, VK_FORMAT_R8G8B8A8_UNORM, std::vector<VkImage>(1, lutImage), VK_IMAGE_VIEW_TYPE_3D)[0];
 

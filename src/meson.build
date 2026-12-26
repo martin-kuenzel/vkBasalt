@@ -33,6 +33,7 @@ vkBasalt_src = [
     'logical_swapchain.cpp',
     'lut_cube.cpp',
     'memory.cpp',
+    'notifier.cpp',
     'overlay.cpp',
     'overlay_renderer.cpp',
     'renderpass.cpp',
@@ -62,7 +63,7 @@ keyboard_input_x11_lib = static_library('keyboard_input_x11', 'keyboard_input_x1
     dependencies : [x11_dep, xcb_dep, threads_dep],
     gnu_symbol_visibility: 'hidden')
 
-shared_library(meson.project_name().to_lower(), 
+vkBasalt_lib = shared_library(meson.project_name().to_lower(), 
     vkBasalt_src, shader_include,
     link_with: [keyboard_input_x11_lib],
     include_directories : vkBasalt_include_path,
@@ -90,6 +91,7 @@ if get_option('with_tools')
         'image_view.cpp',
         'logger.cpp',
         'memory.cpp',
+        'notifier.cpp',
         'renderpass.cpp',
         'reshade_uniforms.cpp',
         'sampler.cpp',

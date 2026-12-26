@@ -23,8 +23,12 @@ namespace vkBasalt
     public:
         // window is the X11 window of the swapchain or 0 if it is unknown
         // blockInput keeps the input away from the game while the overlay is open
-        Overlay(
-            LogicalDevice* pLogicalDevice, VkFormat format, VkExtent2D imageExtent, std::vector<VkImage> images, uint32_t window, bool blockInput);
+        Overlay(LogicalDevice*       pLogicalDevice,
+                VkFormat             viewFormat,
+                VkExtent2D           imageExtent,
+                std::vector<VkImage> images,
+                uint32_t             window,
+                bool                 blockInput);
         Overlay(const Overlay&)            = delete;
         Overlay& operator=(const Overlay&) = delete;
         ~Overlay();

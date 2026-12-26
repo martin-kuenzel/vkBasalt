@@ -10,6 +10,7 @@ Everything that vkBasalt understands: the config file, all of its options and th
 - [Built-in effects](#built-in-effects): [cas](#cas), [dls](#dls), [fxaa](#fxaa), [smaa](#smaa), [deband](#deband), [lut](#lut)
 - [ReShade shaders](#reshade-shaders)
 - [Environment variables](#environment-variables)
+- [Notifications](#notifications)
 
 ## Quick start
 
@@ -43,11 +44,17 @@ No effects at the start, everything is chosen in the overlay:
 enableOnLaunch = False
 ```
 
+vkBasalt only in programs that are started with `ENABLE_VKBASALT=1`:
+
+```ini
+autoActivate = False
+```
+
 ## Config file
 
 ### Locations
 
-The first file that can be opened is used, the others are ignored. They are not merged.
+The first file that can be read is used, the others are ignored. They are not merged.
 
 1. the file in the environment variable `VKBASALT_CONFIG_FILE`
 2. `vkBasalt.conf` in the working directory of the game
@@ -60,12 +67,14 @@ The first file that can be opened is used, the others are ignored. They are not 
 The last three depend on the prefix that vkBasalt was built with, see [building.md](building.md#for-the-whole-system).
 With the default prefix they are in `/usr/local/etc` and `/usr/local/share`.
 
-The name of the used file is in the [log](#environment-variables). Without any file, the defaults are used, so `cas` is active.
+The name of the used file is in the [log](#environment-variables) with `VKBASALT_LOG_LEVEL=info`. Without any file, the defaults are used, so `cas` is active.
+If a file exists but can't be read, or the one in `VKBASALT_CONFIG_FILE` doesn't exist, that is [shown](#notifications) and the search continues.
 
 The file is read once when the game starts. Later changes with an editor need a restart of the game, changes in the overlay don't.
 
 To change the options for one game only, create a `vkBasalt.conf` in its working directory, or set `VKBASALT_CONFIG_FILE` for that game.
 It has to contain all options that you need, since the global file isn't read then.
+That includes [`autoActivate`](#autoactivate). Without it vkBasalt is active in that game, even if it is `False` in the global file.
 
 ### Syntax
 
@@ -100,7 +109,7 @@ path = "/home/user/my shaders" #quotes are needed because of the space
 | string | any text | |
 | list | texts separated by `:` | a part can't contain `:`, not even with quotes |
 
-If a value is invalid, the default is used and a warning is logged.
+If a value is invalid, the default is used. The problem is logged and [shown](#notifications).
 Numbers are not limited to the ranges in this document. Values outside of them are used as they are and can give broken images.
 
 ### Saving
@@ -129,6 +138,7 @@ A restart of the game is needed after changing them in the file.
 | Option | Type | Default | |
 | --- | --- | --- | --- |
 | `effects` | list | `cas` | The effects to use, from left to right. Names are explained in [Available effects](#available-effects). The same effect can be used more than once, e.g. `smaa:smaa:cas`. Every use needs graphics memory for a set of images in the size of the window. |
+| `autoActivate` | bool | `True` | Whether vkBasalt is active in every program that uses Vulkan, see [below](#autoactivate). |
 | `disabledEffects` | list | empty | Effects that are turned off at the start. They have to be in `effects` as well. In contrast to effects that are not in `effects`, they are already loaded, so they can be turned on without a stutter, and they have a fixed position in the order. |
 | `enableOnLaunch` | bool | `True` | Whether the effects are active at the start. With `False` the image isn't changed until the `toggleKey` is pressed or `Effects active` is checked in the overlay. |
 | `toggleKey` | key | `Home` | Turns all effects off and on again. |
@@ -140,6 +150,18 @@ A restart of the game is needed after changing them in the file.
 | `lutFile` | string | empty | The file for the effect [lut](#lut). |
 
 These names are reserved. Neither shaders nor their variables can use them.
+
+### autoActivate
+
+| `autoActivate` | `ENABLE_VKBASALT` | `DISABLE_VKBASALT` | vkBasalt |
+| --- | --- | --- | --- |
+| `True` | any or not set | not set | active |
+| `False` | exactly `1` | not set | active |
+| `False` | something else or not set | not set | does nothing |
+| `True` or `False` | any or not set | any value | not even loaded |
+
+If it does nothing, everything is passed on unchanged. There are no effects, no overlay and no keys, so it can't be activated while the program is running.
+In contrast, `enableOnLaunch = False` only turns the effects off at the start.
 
 ### Keys
 
@@ -157,7 +179,7 @@ These names are reserved. Neither shaders nor their variables can use them.
 | symbols | `minus`, `plus`, `comma`, `period`, `grave`, `backslash` |
 
 - The case matters: `home`, `PageUp` and `Enter` don't exist.
-- With an unknown name, `invalid key` is logged and the key does nothing. To turn a key off without that message, use `VoidSymbol`.
+- With an unknown name, the key does nothing and the problem is logged and [shown](#notifications). To turn a key off without that, use `VoidSymbol`.
 - Combinations like `Control+F1` are not possible. The key also works while others are held.
 - The number pad has the same keys for `KP_7` and `KP_Home`, so Num Lock doesn't matter.
 - Keys work even if another window has the focus.
@@ -197,7 +219,7 @@ Good to know:
 - Shaders can't use the names of built-in effects or [reserved options](#general-options), or names with `:` or `"`.
 - A shader file with another extension than `.fx` needs its own option and has to be in `effects`.
 - If an effect can't be loaded, e.g. because of an error in the shader or a missing texture, it is turned off, or passed through if it is in `effects`.
-  The reason is shown in the overlay and in the log, and the game keeps running.
+  The reason is shown in the overlay, in a [notification](#notifications) and in the log, and the game keeps running.
 - If there is not enough graphics memory, the effect is turned off as well.
 - With a graphics driver that can't read from the images of the swapchain, "More effects" are not available. This is very rare. The effects from `effects` still work.
 
@@ -285,7 +307,7 @@ The type of the file is decided by its path. If it contains `.cube` or `.CUBE` (
 - Tables with colors in the units of the domain are supported too, e.g. both from 0 to 255. If the domain has a maximum above 2 and the table a number above 2, the table covers the original colors from 0 to 1, and its numbers are scaled from the domain to 0 to 1.
 - `TITLE`, comments with `#` at the beginning of a line and all other lines with text are ignored.
 
-The colors are stored with 8 bits per channel. If the file can't be used, the reason is shown in the overlay and in the log.
+The colors are stored with 8 bits per channel. If the file can't be used, the reason is shown in the overlay, in a [notification](#notifications) and in the log.
 
 ## ReShade shaders
 
@@ -381,22 +403,35 @@ They have to be set for the game, see [Usage](../README.md#usage).
 
 | Variable | Values | Default | |
 | --- | --- | --- | --- |
-| `ENABLE_VKBASALT` | `1` | not set | Loads vkBasalt. Other values like `0` or `true` don't. |
+| `ENABLE_VKBASALT` | `1` | not set | Activates vkBasalt despite [`autoActivate = False`](#autoactivate). Other values like `0` or `true` are ignored, and without that option it isn't needed. |
 | `DISABLE_VKBASALT` | any | not set | vkBasalt isn't loaded if this is set, even with `ENABLE_VKBASALT=1`. The value doesn't matter, so use `env -u DISABLE_VKBASALT` or `unset` to remove it. |
-| `VKBASALT_CONFIG_FILE` | path | not set | The config file to use. If it can't be opened, the [other locations](#locations) are tried. |
-| `VKBASALT_LOG_LEVEL` | `trace`, `debug`, `info`, `warn`, `error`, `none` | `info` | The least important messages that are logged. Other values mean `info`. |
-| `VKBASALT_LOG_FILE` | path, `stderr` or `stdout` | `stderr` | Where the log goes. The file is overwritten at every start. If it can't be created, nothing is logged. |
+| `VKBASALT_CONFIG_FILE` | path | not set | The config file to use. If it can't be read, that is [shown](#notifications) and the [other locations](#locations) are tried. |
+| `VKBASALT_LOG_LEVEL` | `trace`, `debug`, `info`, `warn`, `error`, `none` | `warn` | The least important messages that are logged. Other values mean `warn`. `info` adds the used config file and its options. |
+| `VKBASALT_LOG_FILE` | path, `stderr` or `stdout` | `stderr` | Where the log goes. The file is created with the first message, an old one is overwritten then. If it can't be created, `stderr` is used. |
+| `VKBASALT_NOTIFY` | `0` | not set | Turns the [notifications](#notifications) off. Other values are ignored. |
 | `XDG_CONFIG_HOME` | path | `~/.config` | Directory of the config file, see [Locations](#locations). |
 | `XDG_DATA_HOME` | path | `~/.local/share` | Directory of the legacy config file. The Vulkan loader also searches layers there. |
 | `HOME` | path | set by the system | Used if the two above are not set. |
 | `DISPLAY` | X11 display | set by the system | Needed for the keys and the overlay. Without it, or if there is no connection to the X server, vkBasalt only applies the effects. |
 
-`ENABLE_VKBASALT` and `DISABLE_VKBASALT` are read by the Vulkan loader, the others by vkBasalt. The loader ignores layers in the home directory if the game has special privileges, like setuid or capabilities.
+`DISABLE_VKBASALT` is read by the Vulkan loader, the others by vkBasalt. The loader ignores layers in the home directory if the game has special privileges, like setuid or capabilities.
 
 To find a problem, a log file with more details is helpful:
 
 ```
-ENABLE_VKBASALT=1 VKBASALT_LOG_LEVEL=debug VKBASALT_LOG_FILE=/tmp/vkBasalt.log yourgame
+VKBASALT_LOG_LEVEL=debug VKBASALT_LOG_FILE=/tmp/vkBasalt.log yourgame
 ```
 
-Launchers and games often consist of several processes. Every process that uses Vulkan starts the log file again, so use the output on the terminal if messages seem to be missing.
+Launchers and games often consist of several processes. Every process that uses Vulkan and has something to log starts the log file again, so use the output on the terminal if messages seem to be missing.
+
+## Notifications
+
+Problems never affect the program. Effects that don't work are skipped, and if nothing else is possible the original image is shown.
+The user is told about it: the problem is logged as an error, and shown as a desktop notification that contains the name of the program.
+
+- Every problem is only shown once per process. After three of them there is one more notification that points to the log, which contains all problems.
+- Effects that are turned off don't cause notifications. For changes in the overlay, the reason is only shown there and in the log.
+- They need a session bus with a notification service, which every common desktop has, and the program `notify-send` (libnotify) or `gdbus` (GLib) in `PATH`. If something is missing, the problems are only logged.
+- In sandboxes and containers, like the ones of Flatpak and Steam, one of these programs and the session bus have to be available inside.
+- `VKBASALT_NOTIFY=0` turns them off, the log stays the same.
+- `VKBASALT_LOG_LEVEL` doesn't matter for them, even with `none` they are shown.

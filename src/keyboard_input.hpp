@@ -5,6 +5,7 @@
 
 namespace vkBasalt
 {
+    // Returns 0 if there is no such key
     uint32_t convertToKeySym(std::string key);
     bool     isKeyPressed(uint32_t ks);
 
@@ -13,6 +14,8 @@ namespace vkBasalt
     {
     public:
         KeyPress(const std::string& key);
+        // An invalid key is never pressed
+        bool isValid() const;
         bool isNewPress();
 
     private:

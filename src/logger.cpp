@@ -4,31 +4,12 @@
 
 #include <sstream>
 
+#include "notifier.hpp"
+
 namespace vkBasalt
 {
 
     Logger::Logger() : m_minLevel(getMinLogLevel())
-    {
-        if (m_minLevel != LogLevel::None)
-        {
-            std::string filename = getFileName();
-            if (filename == "stderr")
-            {
-                m_outStream = std::unique_ptr<std::ostream, std::function<void(std::ostream*)>>(&std::cerr, [](std::ostream*) {});
-            }
-            else if (filename == "stdout")
-            {
-                m_outStream = std::unique_ptr<std::ostream, std::function<void(std::ostream*)>>(&std::cout, [](std::ostream*) {});
-            }
-            else
-            {
-                m_outStream = std::unique_ptr<std::ostream, std::function<void(std::ostream*)>>(new std::ofstream(filename),
-                                                                                                [](std::ostream* os) { delete os; });
-            }
-        }
-    }
-
-    Logger::~Logger()
     {
     }
 
@@ -62,25 +43,66 @@ namespace vkBasalt
         s_instance.emitMsg(level, message);
     }
 
-    void Logger::emitMsg(LogLevel level, const std::string& message)
+    void Logger::emitMsg(LogLevel level, const std::string& message) noexcept
     {
-        if (level >= m_minLevel)
+        if (level < m_minLevel)
+            return;
+
+        try
         {
-            std::lock_guard<std::mutex> lock(m_mutex);
-
-            static std::array<const char*, 5> s_prefixes = {
-                {"vkBasalt trace: ", "vkBasalt debug: ", "vkBasalt info:  ", "vkBasalt warn:  ", "vkBasalt err:   "}};
-
-            const char* prefix = s_prefixes.at(static_cast<uint32_t>(level));
-
-            std::stringstream stream(message);
-            std::string       line;
-
-            while (std::getline(stream, line, '\n'))
+            bool openFailed = false;
             {
-                *m_outStream << prefix << line << std::endl;
+                std::lock_guard<std::mutex> lock(m_mutex);
+
+                // Opened with the first message, so that programs without any messages don't truncate the log of others
+                if (!m_outStream)
+                    openFailed = !openStream();
+
+                static constexpr std::array<const char*, 5> s_prefixes = {
+                    {"vkBasalt trace: ", "vkBasalt debug: ", "vkBasalt info:  ", "vkBasalt warn:  ", "vkBasalt err:   "}};
+
+                const char* prefix = s_prefixes.at(static_cast<uint32_t>(level));
+
+                std::stringstream stream(message);
+                std::string       line;
+
+                while (std::getline(stream, line, '\n'))
+                {
+                    *m_outStream << prefix << line << std::endl;
+                }
             }
+
+            // Logs again, so this has to happen without the lock
+            if (openFailed)
+                reportProblem("could not open the log file \"" + getFileName() + "\", using stderr instead");
         }
+        catch (...)
+        {
+        }
+    }
+
+    bool Logger::openStream()
+    {
+        const std::string filename = getFileName();
+        if (filename == "stdout")
+        {
+            m_outStream = &std::cout;
+        }
+        else if (filename == "stderr")
+        {
+            m_outStream = &std::cerr;
+        }
+        else
+        {
+            auto file = std::make_unique<std::ofstream>(filename);
+            if (!file->is_open())
+            {
+                m_outStream = &std::cerr;
+                return false;
+            }
+            m_outStream = file.release();
+        }
+        return true;
     }
 
     LogLevel Logger::getMinLogLevel()
@@ -104,7 +126,7 @@ namespace vkBasalt
                 return pair.second;
         }
 
-        return LogLevel::Info;
+        return LogLevel::Warn;
     }
 
     std::string Logger::getFileName()

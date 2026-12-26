@@ -16,7 +16,8 @@ namespace vkBasalt
     class OverlayRenderer
     {
     public:
-        OverlayRenderer(LogicalDevice* pLogicalDevice, VkFormat format, VkExtent2D imageExtent, std::vector<VkImage> images, ImFontAtlas* pFonts);
+        // The format has to be usable for views of the images
+        OverlayRenderer(LogicalDevice* pLogicalDevice, VkFormat viewFormat, VkExtent2D imageExtent, std::vector<VkImage> images, ImFontAtlas* pFonts);
         OverlayRenderer(const OverlayRenderer&)            = delete;
         OverlayRenderer& operator=(const OverlayRenderer&) = delete;
         ~OverlayRenderer();
@@ -38,8 +39,8 @@ namespace vkBasalt
         // everything that is in use until the fence is signaled
         struct Frame
         {
-            VkCommandBuffer commandBuffer;
-            VkFence         fence;
+            VkCommandBuffer commandBuffer = VK_NULL_HANDLE;
+            VkFence         fence         = VK_NULL_HANDLE;
             Buffer          vertexBuffer;
             Buffer          indexBuffer;
         };
@@ -51,22 +52,23 @@ namespace vkBasalt
         std::vector<VkImageView>   imageViews;
         std::vector<VkFramebuffer> framebuffers;
 
-        VkImage        fontImage;
-        VkDeviceMemory fontMemory;
-        VkImageView    fontImageView;
-        VkSampler      sampler;
+        VkImage        fontImage     = VK_NULL_HANDLE;
+        VkDeviceMemory fontMemory    = VK_NULL_HANDLE;
+        VkImageView    fontImageView = VK_NULL_HANDLE;
+        VkSampler      sampler       = VK_NULL_HANDLE;
 
-        VkDescriptorSetLayout descriptorSetLayout;
-        VkDescriptorPool      descriptorPool;
-        VkDescriptorSet       descriptorSet;
-        VkRenderPass          renderPass;
-        VkPipelineLayout      pipelineLayout;
-        VkPipeline            pipeline;
+        VkDescriptorSetLayout descriptorSetLayout = VK_NULL_HANDLE;
+        VkDescriptorPool      descriptorPool      = VK_NULL_HANDLE;
+        VkDescriptorSet       descriptorSet       = VK_NULL_HANDLE;
+        VkRenderPass          renderPass          = VK_NULL_HANDLE;
+        VkPipelineLayout      pipelineLayout      = VK_NULL_HANDLE;
+        VkPipeline            pipeline            = VK_NULL_HANDLE;
 
+        void destroy();
         void createFontTexture(ImFontAtlas* pFonts);
         void createOverlayRenderPass(VkFormat format);
         void createPipeline(bool convertToLinear);
-        bool reserveBuffer(Buffer& buffer, VkDeviceSize size, VkBufferUsageFlags usage);
+        void reserveBuffer(Buffer& buffer, VkDeviceSize size, VkBufferUsageFlags usage);
         void destroyBuffer(Buffer& buffer);
         void recordDrawData(const Frame& frame, const ImDrawData* pDrawData);
     };

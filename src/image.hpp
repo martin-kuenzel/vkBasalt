@@ -24,7 +24,7 @@ namespace vkBasalt
                                       VkDeviceMemory&       imageMemory,
                                       uint32_t              mipLevels = 1);
 
-    // Returns false if there is not enough memory
+    // Returns false if there is not enough memory, other problems throw an exception
     bool uploadToImage(
         LogicalDevice* pLogicalDevice, VkImage image, VkExtent3D extent, uint32_t size, const unsigned char* writeData, uint32_t mipLevels = 1);
 

@@ -29,6 +29,9 @@ namespace vkBasalt
         void applyEffect(uint32_t imageIndex, VkCommandBuffer commandBuffer) override;
 
     private:
+        // The public constructor delegates to this one, so that the destructor cleans up if the public constructor throws
+        LutEffect() = default;
+
         VkImage               lutImage               = VK_NULL_HANDLE;
         VkDeviceMemory        lutMemory              = VK_NULL_HANDLE;
         VkImageView           lutImageView           = VK_NULL_HANDLE;
