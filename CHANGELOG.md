@@ -48,3 +48,4 @@ The first version of the fork. Existing config files continue to work.
 - Config files with Windows line endings are read correctly.
 - `deband` uses `debandMaxdiff` as documented, it was more than four times too high. The picture changes slightly, a bit more
   detail is kept.
+- `dlsDenoise` had no effect, and its values were calculated wrong. With the default options, the picture of `dls` changes slightly at most.

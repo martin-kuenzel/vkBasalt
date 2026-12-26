@@ -56,7 +56,7 @@ float Square(float v)
 #define kSharpnessMin (-1.0 / 14.0)
 #define kSharpnessMax (-1.0 / 6.5)
 #define kDenoiseMin (0.001)
-#define kDenoiseMax (-0.1)
+#define kDenoiseMax (0.1)
 
 void main()
 {
@@ -112,7 +112,7 @@ void main()
     //      float kernelDenoise = 1.0 / (kDenoiseMin + (kDenoiseMax - kDenoiseMin) * min(max(denoise, 0.0), 1.0));
     // where kernelDenoise is the value to be passed in to this shader (the amount of noise suppression is inversely proportional to this value),
     //       denoise is the value chosen by the user, in the range (0, 1)
-	const float kernelDenoise = 1.0 / (kDenoiseMin + (kDenoiseMax - kDenoiseMin) * denoise);
+	const float kernelDenoise = 1.0 / (kDenoiseMin + (kDenoiseMax - kDenoiseMin) * clamp(denoise, 0.0, 1.0));
     const float nw = Square((lmax - lmin) * kernelDenoise);
 
     // pick conservative boost
