@@ -12,6 +12,12 @@
 
 namespace vkBasalt
 {
+    bool isBuiltinEffect(const std::string& name)
+    {
+        static const char* const builtins[] = {"cas", "deband", "dls", "fxaa", "lut", "smaa"};
+        return std::find(std::begin(builtins), std::end(builtins), name) != std::end(builtins);
+    }
+
     namespace
     {
         namespace fs = std::filesystem;
@@ -49,16 +55,10 @@ namespace vkBasalt
             return error ? fileName : path;
         }
 
-        bool isBuiltinName(const std::string& name)
-        {
-            static const char* const builtins[] = {"cas", "deband", "dls", "fxaa", "lut", "smaa"};
-            return std::find(std::begin(builtins), std::end(builtins), name) != std::end(builtins);
-        }
-
         // Whether a shader can have this name in the effects option
         bool isUsableName(const std::string& name)
         {
-            if (name.empty() || name.front() == ' ' || name.back() == ' ' || isBuiltinName(name) || isReservedOption(name))
+            if (name.empty() || name.front() == ' ' || name.back() == ' ' || isBuiltinEffect(name) || isReservedOption(name))
                 return false;
             return std::none_of(name.begin(), name.end(), [](unsigned char c) { return c == ':' || c == '"' || c < 0x20 || c == 0x7f; });
         }
@@ -148,7 +148,7 @@ namespace vkBasalt
             if (isReservedOption(option) || (!isShader && value.find('/') == std::string::npos))
                 continue;
             pathOptions.push_back(option);
-            if (isBuiltinName(option))
+            if (isBuiltinEffect(option))
                 continue;
 
             if (!isRegularFile(value))

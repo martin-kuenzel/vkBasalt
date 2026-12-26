@@ -7,6 +7,7 @@
 
 #include "imgui.h"
 
+#include "effect_catalog.hpp"
 #include "keyboard_input.hpp"
 #include "overlay_input_x11.hpp"
 
@@ -90,7 +91,8 @@ namespace vkBasalt
 
         void buildSettings(const std::vector<EffectSetting>& settings, Config& config)
         {
-            if (settings.empty() || !ImGui::TreeNode("Settings"))
+            // an effect could be called Settings as well
+            if (settings.empty() || !ImGui::TreeNode("Settings##tree"))
                 return;
 
             ImGui::PushItemWidth(ImGui::GetFontSize() * 12.0f);
@@ -109,6 +111,29 @@ namespace vkBasalt
             }
             ImGui::SetItemTooltip("Use the values of the config file again");
             ImGui::TreePop();
+        }
+        // ImGui would hide everything after ## in a label, but the names of effects come from files
+        bool buildNameCheckbox(const std::string& name, bool& checked)
+        {
+            if (name.find("##") == std::string::npos)
+                return ImGui::Checkbox(name.c_str(), &checked);
+
+            bool changed = ImGui::Checkbox("##checkbox", &checked);
+            ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+            ImGui::TextUnformatted(name.c_str());
+            if (!ImGui::IsItemClicked())
+                return changed;
+            checked = !checked;
+            return true;
+        }
+
+        // 0 if the name doesn't start with a letter
+        char getFirstLetter(const std::string& name)
+        {
+            char c = name.empty() ? 0 : name[0];
+            if (c >= 'a' && c <= 'z')
+                c += 'A' - 'a';
+            return c >= 'A' && c <= 'Z' ? c : 0;
         }
     } // namespace
 
@@ -199,6 +224,91 @@ namespace vkBasalt
         }
     }
 
+    void Overlay::buildEffect(size_t index, EffectState& effectState, const std::vector<EffectSetting>& settings, Config& config)
+    {
+        // the same effect can be used more than once
+        ImGui::PushID(int(index));
+        bool enabled = effectState.isEnabled(index);
+        if (buildNameCheckbox(effectState.getName(index), enabled))
+            effectState.setEnabled(index, enabled);
+
+        const std::string& error = effectState.getError(index);
+        if (!error.empty())
+        {
+            ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.0f);
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.45f, 0.4f, 1.0f));
+            ImGui::TextWrapped("%s", error.c_str());
+            ImGui::PopStyleColor();
+            ImGui::PopTextWrapPos();
+        }
+
+        buildSettings(settings, config);
+        ImGui::PopID();
+    }
+
+    // The effects that are not in the config: first the built-in ones, then the shaders
+    void Overlay::buildExtraEffects(EffectState& effectState, const std::vector<std::vector<EffectSetting>>& effectSettings, Config& config)
+    {
+        size_t begin = effectState.getConfiguredCount();
+        size_t end   = effectState.count();
+        if (begin == end)
+            return;
+
+        size_t enabledCount = 0;
+        size_t firstShader  = end;
+        for (size_t i = end; i-- > begin;)
+        {
+            enabledCount += effectState.isEnabled(i);
+            if (!isBuiltinEffect(effectState.getName(i)))
+                firstShader = i;
+        }
+
+        ImGui::Separator();
+
+        // the part after ### is the ID, so that it stays open when the count changes
+        std::string label = "More effects (" + std::to_string(enabledCount) + " of " + std::to_string(end - begin) + " on)###extra effects";
+        if (!ImGui::TreeNode(label.c_str()))
+            return;
+
+        for (size_t i = begin; i < firstShader; i++)
+        {
+            buildEffect(i, effectState, effectSettings[i], config);
+        }
+
+        if (firstShader != end)
+            ImGui::SeparatorText("ReShade");
+
+        // there is no text input for a search, but these buttons lead to the first shader with that letter
+        if (end - firstShader > 20)
+        {
+            char lastLetter = 0;
+            int  count      = 0;
+            for (size_t i = firstShader; i < end; i++)
+            {
+                char letter = getFirstLetter(effectState.getName(i));
+                if (letter == 0 || letter == lastLetter)
+                    continue;
+                if (count++ % 13 != 0)
+                    ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+                if (ImGui::SmallButton(std::string(1, letter).c_str()))
+                    jumpLetter = letter;
+                lastLetter = letter;
+            }
+        }
+
+        for (size_t i = firstShader; i < end; i++)
+        {
+            if (jumpLetter && getFirstLetter(effectState.getName(i)) == jumpLetter)
+            {
+                ImGui::SetKeyboardFocusHere();
+                ImGui::SetScrollHereY(0.0f);
+                jumpLetter = 0;
+            }
+            buildEffect(i, effectState, effectSettings[i], config);
+        }
+        ImGui::TreePop();
+    }
+
     void Overlay::buildSaveButton(EffectState& effectState, Config& config)
     {
         std::map<std::string, std::string> stateOptions = effectState.getChangedOptions();
@@ -258,17 +368,11 @@ namespace vkBasalt
         ImGui::BeginChild("effects", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AutoResizeX | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
 
         ImGui::BeginDisabled(!effectState.isActive());
-        for (size_t i = 0; i < effectState.count(); i++)
+        for (size_t i = 0; i < effectState.getConfiguredCount(); i++)
         {
-            // the same effect can be used more than once
-            ImGui::PushID(int(i));
-            bool enabled = effectState.isEnabled(i);
-            if (ImGui::Checkbox(effectState.getName(i).c_str(), &enabled))
-                effectState.setEnabled(i, enabled);
-            if (i < effectSettings.size())
-                buildSettings(effectSettings[i], config);
-            ImGui::PopID();
+            buildEffect(i, effectState, effectSettings[i], config);
         }
+        buildExtraEffects(effectState, effectSettings, config);
         ImGui::EndDisabled();
         // the bottom of the last line would be cut off
         ImGui::Dummy(ImVec2(0.0f, 1.0f));

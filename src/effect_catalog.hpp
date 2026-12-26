@@ -9,6 +9,9 @@
 
 namespace vkBasalt
 {
+    // Whether it is an effect of vkBasalt itself and not a ReShade shader
+    bool isBuiltinEffect(const std::string& name);
+
     // Knows all effects that can be used: the built-in ones, the shaders that have an option in the config
     // and the ones that are in the reshadeIncludePath. The files are only searched when it is created.
     class EffectCatalog
