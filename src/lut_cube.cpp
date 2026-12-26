@@ -4,9 +4,22 @@
 #include <cstdlib>
 #include <stdexcept>
 
+#include <locale.h>
+
 namespace vkBasalt
 {
     static const std::string whiteSpace = " \t\r";
+
+    // Like std::strtof, but the decimal separator is always a point. The locale of the game is only replaced for this thread.
+    static float parseFloat(const char* text, char** end)
+    {
+        static const locale_t cLocale = newlocale(LC_ALL_MASK, "C", nullptr);
+
+        locale_t gameLocale = uselocale(cLocale);
+        float    value      = std::strtof(text, end);
+        uselocale(gameLocale);
+        return value;
+    }
 
     // Everything else that isn't a keyword is ignored, also text like "---" or "info"
     static bool startsWithNumber(const std::string& line)
@@ -16,7 +29,7 @@ namespace vkBasalt
 
         // -1, +1, .5, but also nan and inf
         char* end;
-        std::strtof(line.c_str(), &end);
+        parseFloat(line.c_str(), &end);
         return end != line.c_str() && !std::isalpha((unsigned char) *end);
     }
 
@@ -139,7 +152,7 @@ namespace vkBasalt
 
             // unlike std::stof, this doesn't fail if the number is too small or too big for a float
             char* end;
-            *value = std::strtof(tripel.c_str(), &end);
+            *value = parseFloat(tripel.c_str(), &end);
             if (end == tripel.c_str())
                 throw std::invalid_argument("not a number");
 
