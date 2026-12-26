@@ -111,7 +111,9 @@ build()
     umask 022
 
     build_arch x86_64 64
-    CFLAGS=-m32 CXXFLAGS=-m32 LDFLAGS=-m32 PKG_CONFIG_LIBDIR=/usr/lib/i386-linux-gnu/pkgconfig:/usr/share/pkgconfig build_arch i386 32
+    # without SSE the results of float calculations depend on the optimizations
+    local flags="-m32 -msse2 -mfpmath=sse"
+    CFLAGS=$flags CXXFLAGS=$flags LDFLAGS=-m32 PKG_CONFIG_LIBDIR=/usr/lib/i386-linux-gnu/pkgconfig:/usr/share/pkgconfig build_arch i386 32
 
     # The config is only an example, a file in share/vkBasalt would be used by the layer.
     doc="$stage/share/doc/vkbasalt"
