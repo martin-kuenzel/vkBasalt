@@ -828,9 +828,9 @@ namespace vkBasalt
         }
     }
 
-    std::vector<EffectSetting> ReshadeEffect::getSettings() const
+    std::vector<EffectSetting> ReshadeEffect::getSettings(const std::vector<std::string>& pathOptions) const
     {
-        return getReshadeSettings(module.spec_constants, pConfig->getOption<std::vector<std::string>>("effects"));
+        return getReshadeSettings(module.spec_constants, pathOptions);
     }
 
     void ReshadeEffect::updateEffect()

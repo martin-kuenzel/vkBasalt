@@ -30,7 +30,7 @@ namespace vkBasalt
         ~Overlay();
 
         // Handles the input, applies it to the effectState and the config and draws the GUI. See OverlayRenderer::render
-        // The effectSettings belong to the effects of the effectState.
+        // The effectSettings have the same index as the effects of the effectState and are empty if an effect isn't loaded.
         VkCommandBuffer draw(uint32_t                                       imageIndex,
                              EffectState&                                   effectState,
                              const std::vector<std::vector<EffectSetting>>& effectSettings,
@@ -58,8 +58,11 @@ namespace vkBasalt
         bool               showSaveResult = false;
         float              footerWidth    = 0.0f;
         float              footerHeight   = 0.0f;
+        char               jumpLetter     = 0; // scroll to the first shader that starts with it
 
         void updateInput();
+        void buildEffect(size_t index, EffectState& effectState, const std::vector<EffectSetting>& settings, Config& config);
+        void buildExtraEffects(EffectState& effectState, const std::vector<std::vector<EffectSetting>>& effectSettings, Config& config);
         void buildSaveButton(EffectState& effectState, Config& config);
         void buildWindow(EffectState& effectState, const std::vector<std::vector<EffectSetting>>& effectSettings, Config& config);
     };

@@ -9,6 +9,8 @@ namespace vkBasalt
             pOverlay.reset();
             effects.clear();
             bypasses.clear();
+            finalTransfer.reset();
+            scratchTransfer.reset();
             defaultTransfer.reset();
 
             pLogicalDevice->vkd.FreeCommandBuffers(
@@ -18,10 +20,14 @@ namespace vkBasalt
             Logger::debug("after free commandbuffer");
 
             pLogicalDevice->vkd.FreeMemory(pLogicalDevice->device, fakeImageMemory, nullptr);
+            pLogicalDevice->vkd.FreeMemory(pLogicalDevice->device, scratchImageMemory, nullptr);
 
-            for (uint32_t i = 0; i < fakeImages.size(); i++)
+            for (const auto& ownImages : {fakeImages, scratchImages})
             {
-                pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, fakeImages[i], nullptr);
+                for (VkImage image : ownImages)
+                {
+                    pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, image, nullptr);
+                }
             }
 
             for (unsigned int i = 0; i < imageCount; i++)

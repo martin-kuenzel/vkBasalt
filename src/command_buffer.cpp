@@ -82,8 +82,29 @@ namespace vkBasalt
                                                        &memoryBarrier);
             }
 
+            // The barriers of the effects only change layouts. This makes them wait for the effect before,
+            // which might have written the images that the next one reads and the other way round.
+            VkMemoryBarrier fullBarrier;
+            fullBarrier.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+            fullBarrier.pNext         = nullptr;
+            fullBarrier.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
+            fullBarrier.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+
             for (uint32_t j = 0; j < effects.size(); j++)
             {
+                if (j > 0)
+                {
+                    pLogicalDevice->vkd.CmdPipelineBarrier(commandBuffers[i],
+                                                           VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                                                           VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                                                           0,
+                                                           1,
+                                                           &fullBarrier,
+                                                           0,
+                                                           nullptr,
+                                                           0,
+                                                           nullptr);
+                }
                 Logger::debug("before applying effect " + convertToString(effects[j]));
                 effects[j]->applyEffect(i, commandBuffers[i]);
             }

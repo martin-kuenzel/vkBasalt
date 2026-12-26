@@ -184,8 +184,8 @@ The overlay shows the effects from `effects`, and in "More effects" all others t
 
 All of these names can also be used in `effects` and `disabledEffects`.
 
-"More effects" are turned off at the start and don't cost anything until they are used. When one is turned on, it is loaded, which causes a short stutter
-the first time. They run after the ones from `effects`, in the order in which they are listed. For another order, save them and
+"More effects" are turned off at the start and don't cost anything until they are used. When one is turned on, it is loaded, which causes a short stutter.
+After it is turned off, it stays in memory until another one is loaded, so it can be turned on again without a stutter. They run after the ones from `effects`, in the order in which they are listed. For another order, save them and
 change `effects` in the config file.
 
 Good to know:
@@ -198,6 +198,7 @@ Good to know:
 - A shader file with another extension than `.fx` needs its own option and has to be in `effects`.
 - If an effect can't be loaded, e.g. because of an error in the shader or a missing texture, it is turned off, or passed through if it is in `effects`.
   The reason is shown in the overlay and in the log, and the game keeps running.
+- If there is not enough graphics memory, the effect is turned off as well.
 - With a graphics driver that can't read from the images of the swapchain, "More effects" are not available. This is very rare. The effects from `effects` still work.
 
 ## Built-in effects

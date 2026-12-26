@@ -36,7 +36,10 @@ The first version of the fork. Existing config files continue to work.
 
 ### Fixed
 
-- ReShade shaders that can't be compiled and missing textures no longer crash the game. The overlay shows the reason.
+- ReShade shaders that can't be compiled and missing textures no longer crash or hang the game. The overlay shows the reason.
+- More ReShade shaders work, among them CAS, Deband, GloomAO, PD80_01A_RT_Correct_Contrast, PD80_01B_RT_Correct_Color, qUINT_deband,
+  RadiantGI and Smart_Sharp.
+- An effect always waits until the one before it is finished.
 - No crash if `DISPLAY` is set but the X server can't be reached.
 - No crash if `HOME` is not set.
 - Config files with Windows line endings are read correctly.

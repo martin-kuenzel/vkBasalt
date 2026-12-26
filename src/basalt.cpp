@@ -39,6 +39,7 @@
 #include "effect_lut.hpp"
 #include "effect_reshade.hpp"
 #include "effect_transfer.hpp"
+#include "effect_catalog.hpp"
 #include "effect_settings.hpp"
 #include "effect_state.hpp"
 #include "overlay.hpp"
@@ -65,27 +66,33 @@ namespace vkBasalt
     std::unordered_map<VkSwapchainKHR, std::shared_ptr<LogicalSwapchain>> swapchainMap;
     std::unordered_map<VkSurfaceKHR, uint32_t>                            surfaceWindowMap; // X11 windows
 
+    // all available effects, needs the globalLock
+    EffectCatalog& getEffectCatalog()
+    {
+        static EffectCatalog effectCatalog(*pConfig);
+        return effectCatalog;
+    }
+
     // which effects are turned on, needs the globalLock
     EffectState& getEffectState()
     {
         static EffectState effectState(pConfig->getOption<std::vector<std::string>>("effects", {"cas"}),
                                        pConfig->getOption<std::vector<std::string>>("disabledEffects"),
-                                       pConfig->getOption<bool>("enableOnLaunch", true));
+                                       pConfig->getOption<bool>("enableOnLaunch", true),
+                                       getEffectCatalog().getNames());
         return effectState;
     }
 
-    // the input and output images of an effect
-    std::pair<std::vector<VkImage>, std::vector<VkImage>>
-    getEffectImages(LogicalDevice* pLogicalDevice, LogicalSwapchain* pLogicalSwapchain, size_t index, size_t effectCount)
+    // The configured effects form a chain: they read the image set of their index and write to the next one.
+    // The last set are the swapchain images if the effects can draw to them.
+    std::vector<VkImage> getChainImages(LogicalSwapchain* pLogicalSwapchain, size_t set)
     {
-        auto getFakeImages = [pLogicalSwapchain](size_t set) {
-            auto begin = pLogicalSwapchain->fakeImages.begin() + pLogicalSwapchain->imageCount * set;
-            return std::vector<VkImage>(begin, begin + pLogicalSwapchain->imageCount);
-        };
+        size_t begin = pLogicalSwapchain->imageCount * set;
+        if (begin >= pLogicalSwapchain->fakeImages.size())
+            return pLogicalSwapchain->images;
 
-        // the last effect writes to the swapchain images if possible
-        bool useSwapchainImages = index == effectCount - 1 && pLogicalDevice->supportsMutableFormat;
-        return {getFakeImages(index), useSwapchainImages ? pLogicalSwapchain->images : getFakeImages(index + 1)};
+        auto it = pLogicalSwapchain->fakeImages.begin() + begin;
+        return std::vector<VkImage>(it, it + pLogicalSwapchain->imageCount);
     }
 
     // Returns nullptr and sets the error to a message for the user if the effect can't be used
@@ -117,7 +124,7 @@ namespace vkBasalt
             if (name == "dls")
                 return std::make_shared<DlsEffect>(pLogicalDevice, unormFormat, imageExtent, firstImages, secondImages, pConfig.get());
             return std::make_shared<ReshadeEffect>(
-                pLogicalDevice, format, imageExtent, firstImages, secondImages, pConfig.get(), name, pConfig->getOption<std::string>(name));
+                pLogicalDevice, format, imageExtent, firstImages, secondImages, pConfig.get(), name, getEffectCatalog().getShaderFile(name));
         }
         catch (const std::exception& e)
         {
@@ -127,17 +134,118 @@ namespace vkBasalt
         }
     }
 
-    // the effects of the swapchain, with the ones that are turned off replaced by their bypass
+    // Creates the effect with this index of the EffectState or replaces it, the old one must not be in use
+    void loadEffect(LogicalDevice* pLogicalDevice, LogicalSwapchain* pLogicalSwapchain, size_t index)
+    {
+        EffectState&       effectState = getEffectState();
+        const std::string& name        = effectState.getName(index);
+        bool               configured  = index < effectState.getConfiguredCount();
+
+        std::string error;
+        pLogicalSwapchain->effects[index].reset();
+        std::shared_ptr<Effect> pEffect   = createEffect(pLogicalDevice,
+                                                       pLogicalSwapchain,
+                                                       name,
+                                                       configured ? getChainImages(pLogicalSwapchain, index) : pLogicalSwapchain->scratchImages,
+                                                       getChainImages(pLogicalSwapchain, configured ? index + 1 : effectState.getConfiguredCount()),
+                                                       error);
+        pLogicalSwapchain->effects[index] = pEffect;
+        effectState.setError(index, error);
+
+        // If a configured effect stops working because of a setting, it can be changed back
+        std::vector<EffectSetting>& settings = pLogicalSwapchain->effectSettings[index];
+        if (auto pReshadeEffect = std::dynamic_pointer_cast<ReshadeEffect>(pEffect))
+            settings = pReshadeEffect->getSettings(getEffectCatalog().getPathOptions());
+        else if (pEffect)
+            settings = getBuiltinSettings(name);
+        else if (!configured)
+            settings.clear();
+        pLogicalSwapchain->appliedSettings[index] = getSettingValues(settings, *pConfig);
+    }
+
+    // Returns an error message, it is empty if it worked
+    std::string createScratchImages(LogicalDevice* pLogicalDevice, LogicalSwapchain* pLogicalSwapchain)
+    {
+        if (!pLogicalSwapchain->supportsExtraEffects)
+            return "not supported by the driver";
+        if (!pLogicalSwapchain->scratchImages.empty())
+            return "";
+
+        pLogicalSwapchain->scratchImages = createFakeSwapchainImages(
+            pLogicalDevice, pLogicalSwapchain->swapchainCreateInfo, pLogicalSwapchain->imageCount, pLogicalSwapchain->scratchImageMemory);
+        if (pLogicalSwapchain->scratchImages.empty())
+            return "there is not enough graphics memory";
+
+        pLogicalSwapchain->scratchTransfer =
+            std::make_shared<TransferEffect>(pLogicalDevice,
+                                             pLogicalSwapchain->format,
+                                             pLogicalSwapchain->imageExtent,
+                                             getChainImages(pLogicalSwapchain, getEffectState().getConfiguredCount()),
+                                             pLogicalSwapchain->scratchImages,
+                                             pConfig.get());
+        return "";
+    }
+
+    // Loads the extra effects that were turned on. None of the extra effects may be in use.
+    void loadExtraEffects(LogicalDevice* pLogicalDevice, LogicalSwapchain* pLogicalSwapchain)
+    {
+        EffectState& effectState = getEffectState();
+
+        std::vector<size_t> missingEffects;
+        for (size_t i = effectState.getConfiguredCount(); i < effectState.count(); i++)
+        {
+            if (effectState.isEnabled(i) && !pLogicalSwapchain->effects[i])
+                missingEffects.push_back(i);
+        }
+        if (missingEffects.empty())
+            return;
+
+        // Effects stay loaded when they are turned off, so that the image can be compared quickly.
+        // This is the time to get rid of them, otherwise trying all effects would need a lot of memory.
+        for (size_t i = effectState.getConfiguredCount(); i < effectState.count(); i++)
+        {
+            if (!effectState.isEnabled(i))
+            {
+                pLogicalSwapchain->effects[i].reset();
+                pLogicalSwapchain->effectSettings[i].clear();
+                pLogicalSwapchain->appliedSettings[i].clear();
+            }
+        }
+
+        std::string error = createScratchImages(pLogicalDevice, pLogicalSwapchain);
+        for (size_t i : missingEffects)
+        {
+            if (error.empty())
+                loadEffect(pLogicalDevice, pLogicalSwapchain, i);
+            else
+                effectState.setError(i, error);
+        }
+    }
+
+    // The effects in the order in which they are applied, without the ones that are turned off or don't work
     std::vector<std::shared_ptr<Effect>> getEffectChain(LogicalSwapchain* pLogicalSwapchain)
     {
         EffectState& effectState = getEffectState();
 
-        std::vector<std::shared_ptr<Effect>> effectChain = pLogicalSwapchain->effects;
-        for (size_t i = 0; i < pLogicalSwapchain->bypasses.size(); i++)
+        std::vector<std::shared_ptr<Effect>> effectChain = pLogicalSwapchain->bypasses;
+        for (size_t i = 0; i < pLogicalSwapchain->effects.size(); i++)
         {
-            if (!effectState.isEnabled(i))
-                effectChain[i] = pLogicalSwapchain->bypasses[i];
+            const std::shared_ptr<Effect>& pEffect = pLogicalSwapchain->effects[i];
+            if (!pEffect || !effectState.isEnabled(i))
+                continue;
+
+            if (i < effectState.getConfiguredCount())
+            {
+                effectChain[i] = pEffect;
+            }
+            else
+            {
+                effectChain.push_back(pLogicalSwapchain->scratchTransfer);
+                effectChain.push_back(pEffect);
+            }
         }
+        if (pLogicalSwapchain->finalTransfer)
+            effectChain.push_back(pLogicalSwapchain->finalTransfer);
         pLogicalSwapchain->effectRevision = effectState.getRevision();
         return effectChain;
     }
@@ -176,22 +284,12 @@ namespace vkBasalt
 
         for (size_t i : changedEffects)
         {
-            if (pLogicalSwapchain->effects[i]->reloadOptions())
-                continue;
-            size_t effectCount               = pLogicalSwapchain->effectSettings.size();
-            auto [firstImages, secondImages] = getEffectImages(pLogicalDevice, pLogicalSwapchain, i, effectCount);
-
-            std::string             error;
-            std::shared_ptr<Effect> pEffect =
-                createEffect(pLogicalDevice, pLogicalSwapchain, getEffectState().getName(i), firstImages, secondImages, error);
-            if (!pEffect)
-            {
-                pEffect = pLogicalSwapchain->bypasses[i];
-                pLogicalSwapchain->effectSettings[i].clear();
-                pLogicalSwapchain->appliedSettings[i].clear();
-            }
-            pLogicalSwapchain->effects[i] = pEffect;
+            if (!pLogicalSwapchain->effects[i] || !pLogicalSwapchain->effects[i]->reloadOptions())
+                loadEffect(pLogicalDevice, pLogicalSwapchain, i);
         }
+        auto end = SettingsThrottle::Clock::now();
+
+        loadExtraEffects(pLogicalDevice, pLogicalSwapchain);
 
         bool hasDepth = pLogicalDevice->depthImageViews.size();
         writeCommandBuffers(pLogicalDevice,
@@ -203,10 +301,7 @@ namespace vkBasalt
         Logger::debug("wrote CommandBuffers after effects changed");
 
         if (!changedEffects.empty())
-        {
-            auto end = SettingsThrottle::Clock::now();
             throttle.setCost(end - start, end);
-        }
     }
 
     std::mutex globalLock;
@@ -291,7 +386,8 @@ namespace vkBasalt
         {
             scoped_lock l(globalLock);
             instanceDispatchMap[GetKey(*pInstance)] = dispatchTable;
-            for (const char* name : {"vkCreateXlibSurfaceKHR", "vkCreateXcbSurfaceKHR", "vkDestroySurfaceKHR"})
+            for (const char* name :
+                 {"vkCreateXlibSurfaceKHR", "vkCreateXcbSurfaceKHR", "vkDestroySurfaceKHR", "vkGetPhysicalDeviceSurfaceCapabilitiesKHR"})
                 surfaceFunctionMap[GetKey(*pInstance)][name] = gpa(*pInstance, name);
             instanceMap[GetKey(*pInstance)]         = *pInstance;
             instanceVersionMap[GetKey(*pInstance)]  = modifiedCreateInfo.pApplicationInfo->apiVersion;
@@ -517,6 +613,16 @@ namespace vkBasalt
         deviceMap.erase(GetKey(device));
     }
 
+    bool supportsSurfaceUsage(LogicalDevice* pLogicalDevice, VkSurfaceKHR surface, VkImageUsageFlags usage)
+    {
+        auto getCapabilities = getNextInstanceFunction<PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR>(pLogicalDevice->instance,
+                                                                                                      "vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
+
+        VkSurfaceCapabilitiesKHR capabilities;
+        return getCapabilities && getCapabilities(pLogicalDevice->physicalDevice, surface, &capabilities) == VK_SUCCESS
+               && (capabilities.supportedUsageFlags & usage) == usage;
+    }
+
     VKAPI_ATTR VkResult VKAPI_CALL vkBasalt_CreateSwapchainKHR(VkDevice                        device,
                                                                const VkSwapchainCreateInfoKHR* pCreateInfo,
                                                                const VkAllocationCallbacks*    pAllocator,
@@ -538,11 +644,17 @@ namespace vkBasalt
 
         VkFormat formats[] = {unormFormat, srgbFormat};
 
+        // Extra effects need a copy of the image that the configured effects end in. Without mutable formats that is not a swapchain image.
+        bool supportsExtraEffects = true;
+
         VkImageFormatListCreateInfoKHR imageFormatListCreateInfo;
         if (pLogicalDevice->supportsMutableFormat)
         {
             modifiedCreateInfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
                                             | VK_IMAGE_USAGE_SAMPLED_BIT; // we want to use the swapchain images as output of the graphics pipeline
+            supportsExtraEffects = supportsSurfaceUsage(pLogicalDevice, modifiedCreateInfo.surface, VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+            if (supportsExtraEffects)
+                modifiedCreateInfo.imageUsage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
             modifiedCreateInfo.flags |= VK_SWAPCHAIN_CREATE_MUTABLE_FORMAT_BIT_KHR;
             // TODO what if the application already uses multiple formats for the swapchain?
 
@@ -559,11 +671,20 @@ namespace vkBasalt
 
         Logger::debug("format " + std::to_string(modifiedCreateInfo.imageFormat));
         std::shared_ptr<LogicalSwapchain> pLogicalSwapchain(new LogicalSwapchain());
-        pLogicalSwapchain->pLogicalDevice      = pLogicalDevice;
-        pLogicalSwapchain->swapchainCreateInfo = *pCreateInfo;
-        pLogicalSwapchain->imageExtent         = modifiedCreateInfo.imageExtent;
-        pLogicalSwapchain->format              = modifiedCreateInfo.imageFormat;
-        pLogicalSwapchain->imageCount          = 0;
+        pLogicalSwapchain->pLogicalDevice       = pLogicalDevice;
+        pLogicalSwapchain->swapchainCreateInfo  = *pCreateInfo;
+        pLogicalSwapchain->imageExtent          = modifiedCreateInfo.imageExtent;
+        pLogicalSwapchain->format               = modifiedCreateInfo.imageFormat;
+        pLogicalSwapchain->imageCount           = 0;
+        pLogicalSwapchain->supportsExtraEffects = supportsExtraEffects;
+
+        // still needed when images are created later
+        if (pCreateInfo->imageSharingMode == VK_SHARING_MODE_CONCURRENT)
+        {
+            pLogicalSwapchain->queueFamilyIndices.assign(pCreateInfo->pQueueFamilyIndices,
+                                                         pCreateInfo->pQueueFamilyIndices + pCreateInfo->queueFamilyIndexCount);
+        }
+        pLogicalSwapchain->swapchainCreateInfo.pQueueFamilyIndices = pLogicalSwapchain->queueFamilyIndices.data();
 
         VkResult result = pLogicalDevice->vkd.CreateSwapchainKHR(device, &modifiedCreateInfo, pAllocator, pSwapchain);
 
@@ -601,54 +722,49 @@ namespace vkBasalt
         pLogicalSwapchain->images.resize(pLogicalSwapchain->imageCount);
         pLogicalDevice->vkd.GetSwapchainImagesKHR(device, swapchain, &pLogicalSwapchain->imageCount, pLogicalSwapchain->images.data());
 
-        std::vector<std::string> effectStrings = pConfig->getOption<std::vector<std::string>>("effects", {"cas"});
+        // Not the effects option, because saving can add effects to it
+        EffectState& effectState     = getEffectState();
+        size_t       configuredCount = effectState.getConfiguredCount();
 
         // create 1 more set of images when we can't use the swapchain it self
-        uint32_t fakeImageCount = pLogicalSwapchain->imageCount * (effectStrings.size() + !pLogicalDevice->supportsMutableFormat);
+        uint32_t fakeImageCount = pLogicalSwapchain->imageCount * (configuredCount + !pLogicalDevice->supportsMutableFormat);
 
         pLogicalSwapchain->fakeImages =
             createFakeSwapchainImages(pLogicalDevice, pLogicalSwapchain->swapchainCreateInfo, fakeImageCount, pLogicalSwapchain->fakeImageMemory);
+        if (pLogicalSwapchain->fakeImages.empty())
+        {
+            Logger::err("there is not enough graphics memory for the images of the effects");
+            pLogicalSwapchain->imageCount = 0;
+            return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+        }
         Logger::debug("created fake swapchain images");
 
-        for (uint32_t i = 0; i < effectStrings.size(); i++)
+        pLogicalSwapchain->effects.resize(effectState.count());
+        pLogicalSwapchain->effectSettings.resize(effectState.count());
+        pLogicalSwapchain->appliedSettings.resize(effectState.count());
+
+        auto createTransfer = [&](const std::vector<VkImage>& inputImages, const std::vector<VkImage>& outputImages) {
+            return std::make_shared<TransferEffect>(
+                pLogicalDevice, pLogicalSwapchain->format, pLogicalSwapchain->imageExtent, inputImages, outputImages, pConfig.get());
+        };
+
+        for (size_t i = 0; i < configuredCount; i++)
         {
-            Logger::debug("current effectString " + effectStrings[i]);
-            auto [firstImages, secondImages] = getEffectImages(pLogicalDevice, pLogicalSwapchain, i, effectStrings.size());
-            pLogicalSwapchain->bypasses.push_back(std::shared_ptr<Effect>(new TransferEffect(
-                pLogicalDevice, pLogicalSwapchain->format, pLogicalSwapchain->imageExtent, firstImages, secondImages, pConfig.get())));
-
-            // an effect that doesn't work is passed through and has no settings
-            std::string                error;
-            std::shared_ptr<Effect>    pEffect = createEffect(pLogicalDevice, pLogicalSwapchain, effectStrings[i], firstImages, secondImages, error);
-            std::vector<EffectSetting> settings;
-            if (auto pReshadeEffect = std::dynamic_pointer_cast<ReshadeEffect>(pEffect))
-                settings = pReshadeEffect->getSettings();
-            else if (pEffect)
-                settings = getBuiltinSettings(effectStrings[i]);
-
-            pLogicalSwapchain->effects.push_back(pEffect ? pEffect : pLogicalSwapchain->bypasses[i]);
-            pLogicalSwapchain->effectSettings.push_back(settings);
-            pLogicalSwapchain->appliedSettings.push_back(getSettingValues(pLogicalSwapchain->effectSettings.back(), *pConfig));
+            pLogicalSwapchain->bypasses.push_back(createTransfer(getChainImages(pLogicalSwapchain, i), getChainImages(pLogicalSwapchain, i + 1)));
+            loadEffect(pLogicalDevice, pLogicalSwapchain, i);
         }
-        pLogicalSwapchain->settingsThrottle.setApplied(pConfig->getRevision());
-
         if (!pLogicalDevice->supportsMutableFormat)
-        {
-            pLogicalSwapchain->effects.push_back(std::shared_ptr<Effect>(new TransferEffect(
-                pLogicalDevice,
-                pLogicalSwapchain->format,
-                pLogicalSwapchain->imageExtent,
-                std::vector<VkImage>(pLogicalSwapchain->fakeImages.end() - pLogicalSwapchain->imageCount, pLogicalSwapchain->fakeImages.end()),
-                pLogicalSwapchain->images,
-                pConfig.get())));
-        }
+            pLogicalSwapchain->finalTransfer = createTransfer(getChainImages(pLogicalSwapchain, configuredCount), pLogicalSwapchain->images);
+
+        // the ones that are already on stay on if the game creates a new swapchain
+        loadExtraEffects(pLogicalDevice, pLogicalSwapchain);
+        pLogicalSwapchain->settingsThrottle.setApplied(pConfig->getRevision());
 
         VkImageView depthImageView = pLogicalDevice->depthImageViews.size() ? pLogicalDevice->depthImageViews[0] : VK_NULL_HANDLE;
         VkImage     depthImage     = pLogicalDevice->depthImageViews.size() ? pLogicalDevice->depthImages[0] : VK_NULL_HANDLE;
         VkFormat    depthFormat    = pLogicalDevice->depthImageViews.size() ? pLogicalDevice->depthFormats[0] : VK_FORMAT_UNDEFINED;
 
-        Logger::debug("effect string count: " + std::to_string(effectStrings.size()));
-        Logger::debug("effect count: " + std::to_string(pLogicalSwapchain->effects.size()));
+        Logger::debug("effect count: " + std::to_string(configuredCount));
 
         pLogicalSwapchain->commandBuffersEffect = allocateCommandBuffer(pLogicalDevice, pLogicalSwapchain->imageCount);
         Logger::debug("allocated ComandBuffers " + std::to_string(pLogicalSwapchain->commandBuffersEffect.size()) + " for swapchain "
@@ -666,13 +782,7 @@ namespace vkBasalt
         }
         Logger::trace("vkGetSwapchainImagesKHR");
 
-        pLogicalSwapchain->defaultTransfer = std::shared_ptr<Effect>(new TransferEffect(
-            pLogicalDevice,
-            pLogicalSwapchain->format,
-            pLogicalSwapchain->imageExtent,
-            std::vector<VkImage>(pLogicalSwapchain->fakeImages.begin(), pLogicalSwapchain->fakeImages.begin() + pLogicalSwapchain->imageCount),
-            pLogicalSwapchain->images,
-            pConfig.get()));
+        pLogicalSwapchain->defaultTransfer = createTransfer(getChainImages(pLogicalSwapchain, 0), pLogicalSwapchain->images);
 
         pLogicalSwapchain->commandBuffersNoEffect = allocateCommandBuffer(pLogicalDevice, pLogicalSwapchain->imageCount);
 
@@ -728,11 +838,6 @@ namespace vkBasalt
             VkSwapchainKHR    swapchain         = (*pPresentInfo).pSwapchains[i];
             LogicalSwapchain* pLogicalSwapchain = swapchainMap[swapchain].get();
 
-            for (auto& effect : pLogicalSwapchain->effects)
-            {
-                effect->updateEffect();
-            }
-
             // Before the effects, so that changes are visible immediately
             VkCommandBuffer overlayCommandBuffer = VK_NULL_HANDLE;
             VkFence         overlayFence         = VK_NULL_HANDLE;
@@ -760,6 +865,12 @@ namespace vkBasalt
             }
 
             updateEffectChain(pLogicalDevice, pLogicalSwapchain);
+
+            for (size_t j = 0; j < pLogicalSwapchain->effects.size(); j++)
+            {
+                if (pLogicalSwapchain->effects[j] && (j < effectState.getConfiguredCount() || effectState.isEnabled(j)))
+                    pLogicalSwapchain->effects[j]->updateEffect();
+            }
 
             VkCommandBuffer commandBuffers[] = {
                 effectState.shouldApply() ? pLogicalSwapchain->commandBuffersEffect[index] : pLogicalSwapchain->commandBuffersNoEffect[index],

@@ -245,13 +245,13 @@ namespace vkBasalt
     }
 
     std::vector<EffectSetting> getReshadeSettings(const std::vector<reshadefx::uniform_info>& specConstants,
-                                                  const std::vector<std::string>&             effectNames)
+                                                  const std::vector<std::string>&             pathOptions)
     {
         std::vector<EffectSetting> settings;
         for (const reshadefx::uniform_info& uniform : specConstants)
         {
             if (uniform.name.empty() || isReservedOption(uniform.name)
-                || std::find(effectNames.begin(), effectNames.end(), uniform.name) != effectNames.end())
+                || std::find(pathOptions.begin(), pathOptions.end(), uniform.name) != pathOptions.end())
                 continue;
 
             // The components of vectors share one name, so the config can't give them different values
