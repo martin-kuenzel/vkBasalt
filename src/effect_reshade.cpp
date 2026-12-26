@@ -285,7 +285,8 @@ namespace vkBasalt
                 renderImageViewsUNORM[name] = textureImageViewsUNORM[name];
                 renderImageViewsSRGB[name]  = textureImageViewsSRGB[name];
             }
-            changeImageLayout(pLogicalDevice, images, texture.levels);
+            // some shaders read the last frame from it, garbage could stay visible forever
+            clearImages(pLogicalDevice, images, texture.levels);
         }
 
         for (size_t i = 0; i < module.samplers.size(); i++)
