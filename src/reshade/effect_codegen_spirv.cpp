@@ -5,7 +5,7 @@
 
 #include "effect_parser.hpp"
 #include "effect_codegen.hpp"
-#include <cassert>
+#include "effect_assert.hpp"
 #include <cstring> // memcmp
 #include <algorithm> // std::find_if, std::max
 #include <unordered_set>
@@ -183,6 +183,14 @@ private:
 	std::vector<spv::Id> _global_ubo_types;
 	function_blocks *_current_function = nullptr;
 
+	// There is no block for code outside of functions, for example if a global variable is initialized with a function call
+	inline spirv_basic_block &current_block()
+	{
+		if (!is_in_function() || !is_in_block())
+			throw std::runtime_error("the shader has code outside of a function that isn't constant");
+		return *_current_block_data;
+	}
+
 	inline void add_location(const location &loc, spirv_basic_block &block)
 	{
 		if (loc.source.empty() || !_debug_info)
@@ -204,8 +212,7 @@ private:
 	}
 	inline spirv_instruction &add_instruction(spv::Op op, spv::Id type = 0)
 	{
-		assert(is_in_function() && is_in_block());
-		return add_instruction(op, type, *_current_block_data);
+		return add_instruction(op, type, current_block());
 	}
 	inline spirv_instruction &add_instruction(spv::Op op, spv::Id type, spirv_basic_block &block)
 	{
@@ -216,8 +223,7 @@ private:
 	}
 	inline spirv_instruction &add_instruction_without_result(spv::Op op)
 	{
-		assert(is_in_function() && is_in_block());
-		return add_instruction_without_result(op, *_current_block_data);
+		return add_instruction_without_result(op, current_block());
 	}
 	inline spirv_instruction &add_instruction_without_result(spv::Op op, spirv_basic_block &block)
 	{
@@ -625,6 +631,13 @@ private:
 						initializer_value = initializer_value.array_data[i];
 					}
 
+					// The elements of scalar arrays are constants already
+					if (elem_inst.op != spv::OpSpecConstantComposite)
+					{
+						add_spec_constant(elem_inst, info, initializer_value, 0);
+						continue;
+					}
+
 					for (size_t row = 0; row < elem_inst.operands.size(); ++row)
 					{
 						const spirv_instruction &row_inst = *std::find_if(_types_and_constants.instructions.rbegin(), _types_and_constants.instructions.rend(),
@@ -724,6 +737,9 @@ private:
 	}
 	void define_variable(id id, const location &loc, const type &type, const char *name, spv::StorageClass storage, spv::Id initializer_value = 0)
 	{
+		if (storage == spv::StorageClassFunction && !is_in_function())
+			throw std::runtime_error("the shader has code outside of a function that isn't constant");
+
 		spirv_basic_block &block = (storage != spv::StorageClassFunction) ?
 			_variables : _current_function->variables;
 
@@ -840,6 +856,9 @@ private:
 			}
 			else
 			{
+				if (semantic.empty())
+					throw std::runtime_error("a parameter or the return value of a shader function has no semantic");
+
 				if (const char c = semantic.back(); c < '0' || c > '9')
 					semantic += '0'; // Always numerate semantics, so that e.g. TEXCOORD and TEXCOORD0 point to the same location
 
@@ -1029,7 +1048,7 @@ private:
 		bool is_uniform_bool = false;
 
 		if (exp.is_lvalue || !exp.chain.empty())
-			add_location(exp.location, *_current_block_data);
+			add_location(exp.location, current_block());
 
 		// If a variable is referenced, load the value first
 		if (exp.is_lvalue && _spec_constants.find(exp.base) == _spec_constants.end())
@@ -1278,7 +1297,7 @@ private:
 	{
 		assert(value != 0 && exp.is_lvalue && !exp.is_constant && !exp.type.is_sampler());
 
-		add_location(exp.location, *_current_block_data);
+		add_location(exp.location, current_block());
 
 		size_t i = 0;
 		spv::Id target = exp.base;
@@ -1531,7 +1550,7 @@ private:
 			return assert(false), 0;
 		}
 
-		add_location(loc, *_current_block_data);
+		add_location(loc, current_block());
 
 		spirv_instruction &inst = add_instruction(spv_op, convert_type(type));
 		inst.add(val); // Operand
@@ -1620,7 +1639,7 @@ private:
 			return assert(false), 0;
 		}
 
-		add_location(loc, *_current_block_data);
+		add_location(loc, current_block());
 
 		spirv_instruction &inst = add_instruction(spv_op, convert_type(res_type));
 		inst.add(lhs); // Operand 1
@@ -1636,7 +1655,7 @@ private:
 		if (op != tokenid::question)
 			return assert(false), 0;
 
-		add_location(loc, *_current_block_data);
+		add_location(loc, current_block());
 
 		spirv_instruction &inst = add_instruction(spv::OpSelect, convert_type(type));
 		inst.add(condition); // Condition
@@ -1652,7 +1671,7 @@ private:
 			assert(arg.chain.empty() && arg.base != 0);
 #endif
 
-		add_location(loc, *_current_block_data);
+		add_location(loc, current_block());
 
 		// https://www.khronos.org/registry/spir-v/specs/unified1/SPIRV.html#OpFunctionCall
 		spirv_instruction &inst = add_instruction(spv::OpFunctionCall, convert_type(res_type));
@@ -1669,7 +1688,7 @@ private:
 			assert(arg.chain.empty() && arg.base != 0);
 #endif
 
-		add_location(loc, *_current_block_data);
+		add_location(loc, current_block());
 
 		enum
 		{
@@ -1692,7 +1711,7 @@ private:
 			assert((arg.type.is_scalar() || type.is_array()) && arg.chain.empty() && arg.base != 0);
 #endif
 
-		add_location(loc, *_current_block_data);
+		add_location(loc, current_block());
 
 		std::vector<spv::Id> ids;
 		ids.reserve(args.size());
@@ -1701,6 +1720,7 @@ private:
 		if (type.is_matrix())
 		{
 			assert(type.rows == type.cols);
+			assert(args.size() >= type.components() && args.size() % type.rows == 0);
 
 			auto vector_type = type;
 			vector_type.cols = 1;
@@ -1734,6 +1754,7 @@ private:
 
 	void emit_if(const location &loc, id, id condition_block, id true_statement_block, id false_statement_block, unsigned int selection_control) override
 	{
+		assert(!_current_block_data->instructions.empty());
 		spirv_instruction merge_label = _current_block_data->instructions.back();
 		assert(merge_label.op == spv::OpLabel);
 		_current_block_data->instructions.pop_back();
@@ -1741,12 +1762,13 @@ private:
 		// Add previous block containing the condition value first
 		_current_block_data->append(_block_data[condition_block]);
 
+		assert(!_current_block_data->instructions.empty());
 		spirv_instruction branch_inst = _current_block_data->instructions.back();
 		assert(branch_inst.op == spv::OpBranchConditional);
 		_current_block_data->instructions.pop_back();
 
 		// Add structured control flow instruction
-		add_location(loc, *_current_block_data);
+		add_location(loc, current_block());
 		add_instruction_without_result(spv::OpSelectionMerge)
 			.add(merge_label.result)
 			.add(selection_control); // 'SelectionControl' happens to match the flags produced by the parser
@@ -1760,6 +1782,7 @@ private:
 	}
 	id   emit_phi(const location &loc, id, id condition_block, id true_value, id true_statement_block, id false_value, id false_statement_block, const type &type) override
 	{
+		assert(!_current_block_data->instructions.empty());
 		spirv_instruction merge_label = _current_block_data->instructions.back();
 		assert(merge_label.op == spv::OpLabel);
 		_current_block_data->instructions.pop_back();
@@ -1774,7 +1797,7 @@ private:
 
 		_current_block_data->instructions.push_back(merge_label);
 
-		add_location(loc, *_current_block_data);
+		add_location(loc, current_block());
 
 		// https://www.khronos.org/registry/spir-v/specs/unified1/SPIRV.html#OpPhi
 		return add_instruction(spv::OpPhi, convert_type(type))
@@ -1786,6 +1809,7 @@ private:
 	}
 	void emit_loop(const location &loc, id, id prev_block, id header_block, id condition_block, id loop_block, id continue_block, unsigned int loop_control) override
 	{
+		assert(!_current_block_data->instructions.empty());
 		spirv_instruction merge_label = _current_block_data->instructions.back();
 		assert(merge_label.op == spv::OpLabel);
 		_current_block_data->instructions.pop_back();
@@ -1799,7 +1823,7 @@ private:
 		assert(_current_block_data->instructions.back().op == spv::OpLabel);
 
 		// Add structured control flow instruction
-		add_location(loc, *_current_block_data);
+		add_location(loc, current_block());
 		add_instruction_without_result(spv::OpLoopMerge)
 			.add(merge_label.result)
 			.add(continue_block)
@@ -1820,6 +1844,7 @@ private:
 	}
 	void emit_switch(const location &loc, id, id selector_block, id default_label, const std::vector<id> &case_literal_and_labels, unsigned int selection_control) override
 	{
+		assert(!_current_block_data->instructions.empty());
 		spirv_instruction merge_label = _current_block_data->instructions.back();
 		assert(merge_label.op == spv::OpLabel);
 		_current_block_data->instructions.pop_back();
@@ -1827,12 +1852,13 @@ private:
 		// Add previous block containing the selector value first
 		_current_block_data->append(_block_data[selector_block]);
 
+		assert(!_current_block_data->instructions.empty());
 		spirv_instruction switch_inst = _current_block_data->instructions.back();
 		assert(switch_inst.op == spv::OpSwitch);
 		_current_block_data->instructions.pop_back();
 
 		// Add structured control flow instruction
-		add_location(loc, *_current_block_data);
+		add_location(loc, current_block());
 		add_instruction_without_result(spv::OpSelectionMerge)
 			.add(merge_label.result)
 			.add(selection_control); // 'SelectionControl' happens to match the flags produced by the parser

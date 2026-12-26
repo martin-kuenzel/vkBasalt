@@ -6,7 +6,7 @@
 #include "effect_lexer.hpp"
 #include "effect_parser.hpp"
 #include "effect_codegen.hpp"
-#include <cassert>
+#include "effect_assert.hpp"
 #include <algorithm>
 #include <functional>
 
@@ -50,7 +50,7 @@ bool reshadefx::parser::parse(std::string input, codegen *backend)
 
 void reshadefx::parser::error(const location &location, unsigned int code, const std::string &message)
 {
-	if (_errors.size() > 1000)
+	if (_error_count++ > 10)
 		return; // Stop printing any more errors after a certain amount
 
 	_errors += location.source;

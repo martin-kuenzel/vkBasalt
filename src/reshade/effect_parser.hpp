@@ -77,6 +77,7 @@ namespace reshadefx
 
 		codegen *_codegen = nullptr;
 		std::string _errors;
+		unsigned int _error_count = 0;
 		token _token, _token_next, _token_backup;
 		std::unique_ptr<class lexer> _lexer, _lexer_backup;
 		reshadefx::type _current_return_type;
