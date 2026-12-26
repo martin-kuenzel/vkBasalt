@@ -1,4 +1,5 @@
 #include "lut_cube.hpp"
+#include "comma_locale.hpp"
 
 #include <array>
 #include <cstdlib>
@@ -123,6 +124,22 @@ static void testIgnoredLines()
           == normalCube);
 }
 
+// The game might have changed the locale
+static void testCommaLocale()
+{
+    CommaLocale locale;
+    const bool  isActive = CommaLocale::isActive();
+
+    testNormalFile();
+    testWhiteSpace();
+    testNumbers();
+    testOutOfRange();
+    CHECK((firstColor("1,5 0.5 0.5") == firstColor("1 0.5 0.5")));
+
+    // it has to stay the same for the game
+    CHECK(CommaLocale::isActive() == isActive);
+}
+
 static void testInvalidFiles()
 {
     const std::string line2 = "line 2 of the lut file is invalid";
@@ -230,6 +247,7 @@ int main()
 {
     cubeFile = fs::temp_directory_path() / ("vkbasalt_lut_cube_test_" + std::to_string(getpid()) + ".cube");
 
+    testCommaLocale();
     testNormalFile();
     testWhiteSpace();
     testNumbers();
