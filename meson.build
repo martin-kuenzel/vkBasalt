@@ -1,4 +1,4 @@
-project('vkBasalt', ['c', 'cpp'], default_options: ['c_std=c11', 'cpp_std=c++2a'])
+project('vkBasalt', ['c', 'cpp'], version : '0.4.0', default_options: ['c_std=c11', 'cpp_std=c++2a'])
 
 cpp = meson.get_compiler('cpp')
 
