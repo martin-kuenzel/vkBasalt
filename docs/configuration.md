@@ -259,7 +259,7 @@ Removes visible steps in color gradients, like a sky, by smoothing similar pixel
 | `debandRange` | float | `16` | 0 to 64 | How far away the compared pixels can be, in pixels. Higher values remove wider bands. |
 | `debandIterations` | int | `4` | 1 to 16 | Higher values look further away and are less strict, but are slower. |
 
-Higher differences remove more banding, but also more details. They must not be `0`, and `debandIterations` has to be at least `1`.
+Higher differences remove more banding, but also more details. They must not be `0`. With `debandIterations = 0`, only the dithering is left.
 
 ### lut
 
@@ -280,9 +280,8 @@ The type of the file is decided by its path. If it contains `.cube` or `.CUBE` (
 
 - They need a line `LUT_3D_SIZE` with 2 to 256 before the colors. One-dimensional tables (`LUT_1D_SIZE`) are not supported.
 - There is one color per line with three numbers, separated by spaces or tabs. Red changes fastest, then green, then blue.
-- The numbers have to be 0 to 1. With `DOMAIN_MIN` and `DOMAIN_MAX`, they are divided by the difference of both, e.g. for tables from 0 to 255.
-- Color lines have to start with a digit. All others are skipped, e.g. the ones with a negative number or a space at the beginning, and the colors behind them get mixed up.
-- `TITLE` and comments with `#` at the beginning of a line are ignored.
+- The numbers have to be 0 to 1, values outside of that are limited to it. With `DOMAIN_MIN` and `DOMAIN_MAX`, they are divided by the difference of both, e.g. for tables from 0 to 255.
+- `TITLE`, comments with `#` at the beginning of a line and all other lines with text are ignored.
 
 The colors are stored with 8 bits per channel. If the file can't be used, the reason is shown in the overlay and in the log.
 

@@ -46,3 +46,8 @@ The first version of the fork. Existing config files continue to work.
 - No crash if `DISPLAY` is set but the X server can't be reached.
 - No crash if `HOME` is not set.
 - Config files with Windows line endings are read correctly.
+- `deband` uses `debandMaxdiff` as documented, it was more than four times too high. The picture changes slightly, a bit more
+  detail is kept.
+- `dlsDenoise` had no effect, and its values were calculated wrong. With the default options, the picture of `dls` changes slightly at most.
+- Lines of `.cube` files that start with a negative number, `+`, `.` or white space are no longer skipped, which mixed up
+  all colors behind them. Values outside of the range are limited to it.

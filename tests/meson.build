@@ -14,6 +14,10 @@ test('config_file', executable('config_file_test', 'config_file_test.cpp', '../s
     include_directories : include_directories('../src'),
     build_by_default : false))
 
+test('lut_cube', executable('lut_cube_test', 'lut_cube_test.cpp', '../src/lut_cube.cpp',
+    include_directories : include_directories('../src'),
+    build_by_default : false))
+
 test('input_grab', executable('input_grab_test', 'input_grab_test.cpp', '../src/input_grab.cpp',
     include_directories : include_directories('../src'),
     build_by_default : false))
