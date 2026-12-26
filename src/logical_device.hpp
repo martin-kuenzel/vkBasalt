@@ -18,13 +18,16 @@ namespace vkBasalt
         VkDevice                 device;
         VkPhysicalDevice         physicalDevice;
         VkInstance               instance;
-        VkQueue                  queue;
-        uint32_t                 queueFamilyIndex;
-        VkCommandPool            commandPool;
-        bool                     supportsMutableFormat;
+        VkQueue                  queue                       = VK_NULL_HANDLE;
+        uint32_t                 queueFamilyIndex            = 0;
+        VkCommandPool            commandPool                 = VK_NULL_HANDLE;
+        bool                     supportsMutableFormat       = false;
+        bool                     supportsImageFormatList     = false;
+        bool                     supportsImageGatherExtended = true;
+        bool                     passThrough                 = false; // no effects on this device, all calls are just forwarded
         std::vector<VkImage>     depthImages;
-        std::vector<VkFormat>    depthFormats;
-        std::vector<VkImageView> depthImageViews;
+        std::vector<VkFormat>    depthFormats;    // same order as depthImages
+        std::vector<VkImageView> depthImageViews; // same order as depthImages, VK_NULL_HANDLE as long as no memory is bound to the image
     };
 } // namespace vkBasalt
 

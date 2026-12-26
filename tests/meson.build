@@ -32,3 +32,26 @@ if get_option('with_tools')
         args : [files('shader_check_test.py'), shader_check, meson.current_source_dir() / 'shaders'],
         timeout : 120)
 endif
+
+if get_option('with_integration_tests')
+    if not get_option('with_json')
+        error('with_integration_tests needs with_json')
+    endif
+
+    vulkan_dep = dependency('vulkan')
+
+    client = executable('client', 'client.c',
+        dependencies : [vulkan_dep, cpp.find_library('dl', required : false)])
+    probe_layer = shared_module('probe_layer', 'probe_layer.c',
+        dependencies : vulkan_dep.partial_dependency(compile_args : true, includes : true),
+        gnu_symbol_visibility : 'hidden')
+
+    python = import('python').find_installation('python3')
+    foreach name : run_command(python, files('run.py'), '--list', check : true).stdout().split()
+        test(name, python,
+            suite : 'integration',
+            args : [files('run.py'), meson.project_build_root(), name],
+            timeout : 60,
+            depends : [vkBasalt_lib, client, probe_layer])
+    endforeach
+endif

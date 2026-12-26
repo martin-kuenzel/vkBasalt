@@ -33,7 +33,7 @@ The first version of the fork. Existing config files continue to work.
 - `vkbasalt-shader-check`, a program that checks which ReShade shaders work on this machine, see
   `docs/shader-check.md`.
 - Release tarballs with the 64 bit and the 32 bit library that can be extracted into any prefix.
-- Unit tests, `meson test` runs them.
+- Unit tests, `meson test` runs them. With `-Dwith_integration_tests=true` it also runs a Vulkan program with vkBasalt.
 
 ### Changed
 

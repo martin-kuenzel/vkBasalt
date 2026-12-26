@@ -32,7 +32,7 @@ namespace vkBasalt
 {
     namespace
     {
-        // The functions that create something only log an error and return null handles if it fails
+        // The functions that create images only log an error and return null handles if it fails
         template<typename T>
         void checkHandle(T handle, const std::string& description)
         {
@@ -147,10 +147,6 @@ namespace vkBasalt
         outputImageViewsSRGB  = createImageViews(pLogicalDevice, inputOutputFormatSRGB, outputImages);
         outputImageViewsUNORM = createImageViews(pLogicalDevice, inputOutputFormatUNORM, outputImages);
         Logger::debug("created ImageViews");
-        for (auto& imageViews : {inputImageViewsSRGB, inputImageViewsUNORM, outputImageViewsSRGB, outputImageViewsUNORM})
-        {
-            checkHandles(imageViews, "the image views");
-        }
 
         VkShaderModuleCreateInfo shaderCreateInfo;
         shaderCreateInfo.sType    = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
@@ -159,11 +155,10 @@ namespace vkBasalt
         shaderCreateInfo.codeSize = module.spirv.size() * sizeof(uint32_t);
         shaderCreateInfo.pCode    = module.spirv.data();
 
-        VkResult result = pLogicalDevice->vkd.CreateShaderModule(pLogicalDevice->device, &shaderCreateInfo, nullptr, &shaderModule);
+        VkShaderModule newModule;
+        VkResult       result = pLogicalDevice->vkd.CreateShaderModule(pLogicalDevice->device, &shaderCreateInfo, nullptr, &newModule);
         ASSERT_VULKAN(result);
-        if (result != VK_SUCCESS)
-            shaderModule = VK_NULL_HANDLE;
-        checkHandle(shaderModule, "the shader module");
+        shaderModule = newModule;
         Logger::debug("created reshade shaderModule");
 
         enumerateReshadeUniforms(module);
@@ -185,8 +180,6 @@ namespace vkBasalt
             void* data;
             result = pLogicalDevice->vkd.MapMemory(pLogicalDevice->device, stagingBufferMemory, 0, bufferSize, 0, &data);
             ASSERT_VULKAN(result);
-            if (result != VK_SUCCESS)
-                throw std::runtime_error("the graphics driver can't map the buffer for the uniforms");
             std::memset(data, 0, bufferSize);
             pLogicalDevice->vkd.UnmapMemory(pLogicalDevice->device, stagingBufferMemory);
         }
@@ -207,7 +200,6 @@ namespace vkBasalt
 
         stencilImageView = createImageViews(
             pLogicalDevice, stencilFormat, {stencilImage}, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)[0];
-        checkHandle(stencilImageView, "the stencil image view");
 
         std::vector<std::vector<VkImageView>> imageViewVector;
 
@@ -260,7 +252,6 @@ namespace vkBasalt
             auto createTextureViews = [&](VkFormat viewFormat, uint32_t mipLevels) {
                 VkImageView imageView =
                     createImageViews(pLogicalDevice, viewFormat, images, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_COLOR_BIT, mipLevels)[0];
-                checkHandle(imageView, "the image view of the texture " + name.substr(3));
                 return std::vector<VkImageView>(inputImages.size(), imageView);
             };
             textureImageViewsUNORM[name] = createTextureViews(textureFormatsUNORM[name], texture.levels);
@@ -296,15 +287,12 @@ namespace vkBasalt
             VkSampler sampler = createReshadeSampler(pLogicalDevice, info);
 
             samplers.push_back(sampler);
-            checkHandle(sampler, "the sampler " + info.unique_name.substr(3));
 
             imageViewVector.push_back(info.srgb ? textureImageViewsSRGB[info.texture_name] : textureImageViewsUNORM[info.texture_name]);
         }
 
         imageSamplerDescriptorSetLayout = createImageSamplerDescriptorSetLayout(pLogicalDevice, module.samplers.size());
         uniformDescriptorSetLayout      = createUniformBufferDescriptorSetLayout(pLogicalDevice);
-        checkHandle(imageSamplerDescriptorSetLayout, "the descriptor set layout for the samplers");
-        checkHandle(uniformDescriptorSetLayout, "the descriptor set layout for the uniforms");
         Logger::debug("created descriptorSetLayouts");
 
         VkDescriptorPoolSize imagePoolSize;
@@ -320,13 +308,11 @@ namespace vkBasalt
             poolSizes.push_back(imagePoolSize);
 
         descriptorPool = createDescriptorPool(pLogicalDevice, poolSizes);
-        checkHandle(descriptorPool, "the descriptor pool");
         Logger::debug("created descriptorPool");
 
         std::vector<VkDescriptorSetLayout> descriptorSetLayouts = {uniformDescriptorSetLayout, imageSamplerDescriptorSetLayout};
 
         pipelineLayout = createGraphicsPipelineLayout(pLogicalDevice, descriptorSetLayouts);
-        checkHandle(pipelineLayout, "the pipeline layout");
 
         Logger::debug("created Pipeline layout");
 
@@ -334,7 +320,6 @@ namespace vkBasalt
         if (bufferSize)
         {
             bufferDescriptorSet = writeBufferDescriptorSet(pLogicalDevice, descriptorPool, uniformDescriptorSetLayout, stagingBuffer);
-            checkHandle(bufferDescriptorSet, "the descriptor set for the uniforms");
         }
 
         // a shader that only draws a pattern has no samplers
@@ -345,7 +330,6 @@ namespace vkBasalt
                 descriptorSets = allocateAndWriteImageSamplerDescriptorSets(
                     pLogicalDevice, descriptorPool, imageSamplerDescriptorSetLayout, samplers, imageViewVector);
             }
-            checkHandles(descriptorSets, "the descriptor sets for the samplers");
             return descriptorSets;
         };
 
@@ -376,8 +360,6 @@ namespace vkBasalt
 
             backBufferImageViewsSRGB  = createImageViews(pLogicalDevice, inputOutputFormatSRGB, backBufferImages);
             backBufferImageViewsUNORM = createImageViews(pLogicalDevice, inputOutputFormatUNORM, backBufferImages);
-            checkHandles(backBufferImageViewsSRGB, "the back buffer image views");
-            checkHandles(backBufferImageViewsUNORM, "the back buffer image views");
 
             std::replace(imageViewVector.begin(), imageViewVector.end(), inputImageViewsSRGB, backBufferImageViewsSRGB);
             std::replace(imageViewVector.begin(), imageViewVector.end(), inputImageViewsUNORM, backBufferImageViewsUNORM);
@@ -538,7 +520,6 @@ namespace vkBasalt
             VkRenderPass renderPass = VK_NULL_HANDLE;
             result                  = pLogicalDevice->vkd.CreateRenderPass(pLogicalDevice->device, &renderPassCreateInfo, nullptr, &renderPass);
             ASSERT_VULKAN(result);
-            checkHandle(renderPass, "a render pass");
             renderPasses.push_back(renderPass);
 
             static const VkClearValue clearValues[9] = {}; // still needed at apply time
@@ -573,7 +554,6 @@ namespace vkBasalt
                 framebuffers.push_back(createFramebuffers(pLogicalDevice, renderPass, scissor.extent, attachmentImageViews));
                 switchSamplers.push_back(false);
             }
-            checkHandles(framebuffers.back(), "the framebuffers");
 
             blendStates.push_back(attachmentBlendStates);
         }
@@ -803,12 +783,11 @@ namespace vkBasalt
             VkPipeline pipeline = VK_NULL_HANDLE;
             VkResult   result =
                 pLogicalDevice->vkd.CreateGraphicsPipelines(pLogicalDevice->device, VK_NULL_HANDLE, 1, &pipelineCreateInfo, nullptr, &pipeline);
-            ASSERT_VULKAN(result);
             if (result != VK_SUCCESS)
             {
-                pipelines.push_back(pipeline);
                 destroyPipelines(pipelines);
-                throw std::runtime_error("the graphics driver can't create the pipeline for " + pass.ps_entry_point);
+                throw std::runtime_error("the graphics driver can't create the pipeline for " + pass.ps_entry_point + ": "
+                                         + vkResultToString(result));
             }
 
             pipelines.push_back(pipeline);
@@ -857,8 +836,6 @@ namespace vkBasalt
             void*    data;
             VkResult result = pLogicalDevice->vkd.MapMemory(pLogicalDevice->device, stagingBufferMemory, 0, bufferSize, 0, &data);
             ASSERT_VULKAN(result);
-            if (result != VK_SUCCESS)
-                return;
             for (auto& uniform : uniforms)
             {
                 uniform->update(data);
@@ -1265,6 +1242,13 @@ namespace vkBasalt
         // TODO support the other techniques, this only uses the first one
         if (module.techniques.empty())
             throw std::runtime_error("the shader has no technique");
+
+        // a SPIR-V module starts with a header of 5 words, followed by all its capabilities
+        for (size_t i = 5; i < module.spirv.size() && (module.spirv[i] & 0xFFFF) == spv::OpCapability; i += 2)
+        {
+            if (module.spirv[i + 1] == spv::CapabilityImageGatherExtended && !pLogicalDevice->supportsImageGatherExtended)
+                throw std::runtime_error("the graphics driver does not support shaderImageGatherExtended");
+        }
 
         VkPhysicalDeviceProperties properties;
         pLogicalDevice->vki.GetPhysicalDeviceProperties(pLogicalDevice->physicalDevice, &properties);

@@ -28,6 +28,7 @@ CLIENT_FAILED = 3  # the client got an error from vulkan and exited in an orderl
 TIMEOUT = 20       # seconds until a run of the client counts as hanging
 NOTIFY_TIMEOUT = 3  # seconds to wait for an asynchronous notification
 NOTIFY_HANG = 30   # seconds a hanging notify-send takes, longer than TIMEOUT
+KEY_FRAME = 2      # the client presses the key before this frame
 MAX_NOTIFICATIONS = 4  # the last one points to the log
 VALIDATION_LAYER = "VK_LAYER_KHRONOS_validation"
 
@@ -72,6 +73,8 @@ class Case:
     fault: str = None  # call that fails, see probe_layer.c
     inverted: bool = False  # the presented colours are inverted, i.e. the effect is active
     recovers: bool = False  # the effect is only active after the recreation of the swapchain
+    toggles: bool = False  # the client presses the toggleKey
+    overlay: bool = False  # the client opens the overlay, which covers the tested pixel
     presents: bool = True  # frames are compared with what the client rendered
     problem: bool = False  # expect an error on stderr and as notification, None: don't care
     popup: bool = None  # expect a notification, defaults to problem
@@ -139,19 +142,21 @@ CASES = {
     "option-invalid-bool": problem("effects = cas\nenableOnLaunch = maybe\n", error="enableOnLaunch"),
     "togglekey-invalid": problem("effects = cas\ntoggleKey = NoSuchKey\n", error="(?i)key"),
     # effects
-    **{f"effect-{name}": Case(f"effects = {name}\n", env=DEBUG, log=f"(?i)created {name}Effect")
+    **{f"effect-{name}": Case(f"effects = {name}\n", env=DEBUG, log=f"creating effect {name}")
        for name in ("cas", "fxaa", "smaa", "deband", "dls")},
     "effect-chain": Case("effects = smaa:lut:cas\nlutFile = {dir}/invert.cube\n", inverted=True),
     "effect-reshade": Case("effects = invert\ninvert = {dir}/invert.fx\n" + RESHADE, inverted=True),
     "effect-reshade-without-paths": Case("effects = invert\ninvert = {dir}/invert.fx\n", inverted=True),
     "effect-disabled-on-launch": Case(INVERT + "enableOnLaunch = false\n"),
+    "effect-disabled": Case(INVERT + "disabledEffects = lut\n"),
+    "effect-disabled-broken": Case("effects = foo:cas\ndisabledEffects = foo\n", problem=None, popup=False),
     # broken effects
     "reshade-missing-file": problem("effects = foo\nfoo = {dir}/missing.fx\n" + RESHADE, error=r"missing\.fx|foo"),
     "reshade-unknown-name": problem("effects = foo\n", error="foo"),
     "reshade-uncompilable": problem("effects = foo\nfoo = {dir}/broken.fx\n" + RESHADE, error=r"broken\.fx|foo"),
-    "mix-valid-first": problem(INVERT.replace("lut\n", "lut:foo\n", 1), env=DEBUG, inverted=True, log="created LutEffect", error="foo"),
-    "mix-broken-first": problem(INVERT.replace("lut\n", "foo:lut\n", 1), env=DEBUG, inverted=True, log="created LutEffect", error="foo"),
-    "mix-broken-lut": problem("effects = cas:lut\nlutFile = {dir}/missing.png\n", env=DEBUG, log="created CasEffect"),
+    "mix-valid-first": problem(INVERT.replace("lut\n", "lut:foo\n", 1), env=DEBUG, inverted=True, log="creating effect lut", error="foo"),
+    "mix-broken-first": problem(INVERT.replace("lut\n", "foo:lut\n", 1), env=DEBUG, inverted=True, log="creating effect lut", error="foo"),
+    "mix-broken-lut": problem("effects = cas:lut\nlutFile = {dir}/missing.png\n", env=DEBUG, log="creating effect cas"),
     "lut-not-configured": problem("effects = lut\n"),
     **{f"lut-{name}": problem(f"effects = lut\nlutFile = {{dir}}/{file}\n")
        for name, file in {"png-missing": "missing.png", "png-garbage": "garbage.png", "cube-missing": "missing.cube",
@@ -161,6 +166,16 @@ CASES = {
     # keyboard input
     "display-invalid": Case(INVERT, env={"DISPLAY": ":54321"}, inverted=True, problem=None),
     "display-valid": Case(INVERT, xvfb=True, inverted=True),
+    "key-toggle": Case(INVERT, args=["--press", "Home"], xvfb=True, inverted=True, toggles=True),
+    "key-toggle-configured": Case(INVERT + "toggleKey = F9\n", args=["--press", "F9"], xvfb=True, inverted=True, toggles=True),
+    "autoactivate-off-keys": passive(args=["--press", "End"], xvfb=True),
+    # overlay
+    "overlay": Case(args=["--press", "End"], xvfb=True, overlay=True),
+    "overlay-without-effects": Case("effects =\n", args=["--press", "End"], xvfb=True, overlay=True),
+    "overlay-broken-effect": problem("effects = foo\n", args=["--press", "End"], xvfb=True, overlay=True, error="foo"),
+    "overlay-invalid-key": problem(INVERT + "overlayKey = NoSuchKey\n", inverted=True, error="overlayKey"),
+    # only the overlay uses fences
+    "fault-overlay": problem(INVERT, args=["--press", "End"], xvfb=True, inverted=True, fault="vkCreateFence:1", error="overlay"),
     # failing vulkan calls
     "fault-vkCreateInstance": Case(fault="vkCreateInstance:1", presents=False, problem=None, exit_codes=(0, CLIENT_FAILED)),
     "fault-vkCreateDevice-persistent": Case(fault="vkCreateDevice:1+", presents=False, problem=None, exit_codes=(CLIENT_FAILED,)),
@@ -358,8 +373,15 @@ def check(run, case):
     if case.presents:
         rendered = run.frames("stdout", "client")
         first_inverted = 0 if case.inverted else len(rendered) // 2 if case.recovers else len(rendered)
-        expected = rendered[:first_inverted] + [tuple(255 - c for c in frame) for frame in rendered[first_inverted:]]
+        end = KEY_FRAME if case.toggles else len(rendered)
+        expected = [tuple(255 - c for c in frame) if first_inverted <= i < end else frame for i, frame in enumerate(rendered)]
         presented = run.frames("stderr", "probe")
+        if case.overlay:
+            # it is hidden in the first frame of every swapchain, because the size of its window isn't known yet
+            for i in range(KEY_FRAME, len(presented)):
+                if i not in (KEY_FRAME, len(rendered) // 2) and close([presented[i]], [expected[i]]):
+                    yield f"the overlay is missing in frame {i}"
+            presented, expected = presented[:KEY_FRAME], expected[:KEY_FRAME]
         if not close(presented, expected):
             yield f"presented frames {presented}, expected {expected}"
     for invalid in re.findall("probe: invalid: (.*)", stderr):

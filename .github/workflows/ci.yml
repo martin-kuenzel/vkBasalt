@@ -34,12 +34,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends g++ glslang-tools libvulkan-dev libx11-dev libxcb1-dev meson ninja-build pkg-config spirv-headers
+          # for the integration tests
+          sudo apt-get install -y --no-install-recommends libxtst6 mesa-vulkan-drivers python3 vulkan-validationlayers xauth xvfb
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Build
         run: |
-          meson setup --buildtype=release --unity "$UNITY" builddir
+          meson setup --buildtype=release --unity "$UNITY" -Dwith_integration_tests=true builddir
           ninja -C builddir
       - name: Test
         run: meson test -C builddir --print-errorlogs
