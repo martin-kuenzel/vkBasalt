@@ -14,9 +14,15 @@ endif
 
 if get_option('with_so')
     subdir('src')
-    subdir('tests')
 endif
 
 if get_option('with_json')
     subdir('config')
+endif
+
+# after everything that the integration tests need
+if get_option('with_so')
+    subdir('tests')
+elif get_option('with_integration_tests')
+    error('with_integration_tests needs with_so')
 endif

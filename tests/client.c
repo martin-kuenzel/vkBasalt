@@ -1,9 +1,10 @@
 // Minimal vulkan application used by the integration tests.
 //
-// usage: client [--api none|1.0|...|1.4] [--features2] [--compute]
+// usage: client [--api none|1.0|...|1.4] [--features2] [--compute] [--press KEY]
 //
 // By default it presents a few frames, every one cleared to a different colour, to a headless surface
-// and recreates the swapchain once. Exits with 0 when everything worked, 3 when a vulkan call failed
+// and recreates the swapchain once. --press presses a key on the X server before the third frame.
+// Exits with 0 when everything worked, 3 when a vulkan call failed
 // and 77 when the system can't run it.
 #include <stdbool.h>
 #include <stdint.h>
@@ -11,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <dlfcn.h>
 #include <errno.h>
 #include <sys/wait.h>
 
@@ -98,6 +100,26 @@ static void initDevice(bool present, bool features2)
     vkGetDeviceQueue(device, queueFamily, 0, &queue);
 }
 
+// Opened at runtime, because the other tests don't need X11
+static void pressKey(const char* key, bool press)
+{
+    void* x11  = dlopen("libX11.so.6", RTLD_NOW);
+    void* xtst = dlopen("libXtst.so.6", RTLD_NOW);
+    if (!x11 || !xtst)
+        unsupported("no libX11 or libXtst");
+    void* (*openDisplay)(const char*)                        = (void* (*)(const char*)) dlsym(x11, "XOpenDisplay");
+    unsigned long (*stringToKeysym)(const char*)             = (unsigned long (*)(const char*)) dlsym(x11, "XStringToKeysym");
+    unsigned char (*keysymToKeycode)(void*, unsigned long)   = (unsigned char (*)(void*, unsigned long)) dlsym(x11, "XKeysymToKeycode");
+    int (*sync)(void*, int)                                  = (int (*)(void*, int)) dlsym(x11, "XSync");
+    int (*fakeKeyEvent)(void*, unsigned, int, unsigned long) = (int (*)(void*, unsigned, int, unsigned long)) dlsym(xtst, "XTestFakeKeyEvent");
+
+    static void* display;
+    if (!display && !(display = openDisplay(NULL)))
+        unsupported("no X server");
+    fakeKeyEvent(display, keysymToKeycode(display, stringToKeysym(key)), press, 0);
+    sync(display, 0);
+}
+
 static VkCommandPool createCommandPool(void)
 {
     VkCommandPoolCreateInfo info = {.sType            = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
@@ -169,7 +191,7 @@ static VkSwapchainKHR createSwapchain(VkSurfaceKHR surface, VkSwapchainKHR oldSw
 
 // Everything the client needs itself is created after vkGetSwapchainImagesKHR, so that the first calls
 // to the respective functions are the ones of vkBasalt, which is what the fault injection counts on.
-static void presentFrames(VkSwapchainKHR swapchain, int firstFrame)
+static void presentFrames(VkSwapchainKHR swapchain, int firstFrame, const char* key)
 {
     uint32_t imageCount = MAX_IMAGES;
     VkImage  images[MAX_IMAGES];
@@ -186,6 +208,9 @@ static void presentFrames(VkSwapchainKHR swapchain, int firstFrame)
 
     for (int frame = firstFrame; frame < firstFrame + FRAMES; frame++)
     {
+        if (key && (frame == 2 || frame == 3))
+            pressKey(key, frame == 2);
+
         uint32_t index;
         CHECK(vkAcquireNextImageKHR(device, swapchain, 5000000000ull, acquired, VK_NULL_HANDLE, &index));
 
@@ -224,7 +249,7 @@ static void presentFrames(VkSwapchainKHR swapchain, int firstFrame)
     vkDestroyCommandPool(device, pool, NULL);
 }
 
-static void runPresent(void)
+static void runPresent(const char* key)
 {
     PFN_vkCreateHeadlessSurfaceEXT createSurface =
         (PFN_vkCreateHeadlessSurfaceEXT) vkGetInstanceProcAddr(instance, "vkCreateHeadlessSurfaceEXT");
@@ -238,10 +263,10 @@ static void runPresent(void)
         unsupported("can't present to a headless surface");
 
     VkSwapchainKHR first = createSwapchain(surface, VK_NULL_HANDLE);
-    presentFrames(first, 0);
+    presentFrames(first, 0, key);
     VkSwapchainKHR second = createSwapchain(surface, first);
     vkDestroySwapchainKHR(device, first, NULL);
-    presentFrames(second, FRAMES);
+    presentFrames(second, FRAMES, key);
     vkDestroySwapchainKHR(device, second, NULL);
 
     vkDestroySurfaceKHR(instance, surface, NULL);
@@ -287,12 +312,15 @@ static void runCompute(void)
 int main(int argc, char** argv)
 {
     const char* api       = "1.1";
+    const char* key       = NULL;
     bool        compute   = false;
     bool        features2 = false;
     for (int i = 1; i < argc; i++)
     {
         if (!strcmp(argv[i], "--api") && i + 1 < argc)
             api = strcmp(argv[++i], "none") ? argv[i] : NULL;
+        else if (!strcmp(argv[i], "--press") && i + 1 < argc)
+            key = argv[++i];
         else if (!strcmp(argv[i], "--compute"))
             compute = true;
         else if (!strcmp(argv[i], "--features2"))
@@ -306,7 +334,7 @@ int main(int argc, char** argv)
     if (compute)
         runCompute();
     else
-        runPresent();
+        runPresent(key);
     vkDestroyDevice(device, NULL);
     vkDestroyInstance(instance, NULL);
 

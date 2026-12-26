@@ -2,3 +2,4 @@ option('with_so', type : 'boolean', value : true, description : 'install the lib
 option('with_json', type : 'boolean', value : true, description : 'install the json')
 option('append_libdir_vkbasalt', type : 'boolean', value : false, description: 'Append "vkbasalt" to libdir path or not.')
 option('with_tools', type : 'boolean', value : true, description : 'install vkbasalt-shader-check, needs with_so')
+option('with_integration_tests', type : 'boolean', value : false, description : 'also run a Vulkan program with the layer in the tests, needs with_so and with_json')

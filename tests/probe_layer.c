@@ -54,6 +54,7 @@ static bool shouldFail(const char* function)
     FAULTABLE_CREATE(X, CreateCommandPool, VkCommandPoolCreateInfo, VkCommandPool) \
     FAULTABLE_CREATE(X, CreateDescriptorPool, VkDescriptorPoolCreateInfo, VkDescriptorPool) \
     FAULTABLE_CREATE(X, CreateDescriptorSetLayout, VkDescriptorSetLayoutCreateInfo, VkDescriptorSetLayout) \
+    FAULTABLE_CREATE(X, CreateFence, VkFenceCreateInfo, VkFence) \
     FAULTABLE_CREATE(X, CreateFramebuffer, VkFramebufferCreateInfo, VkFramebuffer) \
     FAULTABLE_CREATE(X, CreateImage, VkImageCreateInfo, VkImage) \
     FAULTABLE_CREATE(X, CreateImageView, VkImageViewCreateInfo, VkImageView) \
