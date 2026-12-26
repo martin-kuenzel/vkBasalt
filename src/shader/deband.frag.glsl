@@ -92,7 +92,7 @@ void main()
 {
     // Normalize
     float avgdiff = debandAvgdiff / 255.0;
-    float maxdiff = debandMaxdiff / 55.0;
+    float maxdiff = debandMaxdiff / 255.0;
     float middiff = debandMiddiff / 255.0;
     
     const int drandom = 436;//TODO very random 
@@ -108,7 +108,7 @@ void main()
 
     vec4 ori_alpha = textureLod0(img, texcoord); // Original pixel
     vec3 ori = ori_alpha.rgb;
-    vec3 res; // Final pixel
+    vec3 res = ori; // Final pixel
 
     // Compute a random angle
     float dir  = rand(permute(h)) * 6.2831853;

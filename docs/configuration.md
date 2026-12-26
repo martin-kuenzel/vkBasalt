@@ -259,7 +259,7 @@ Removes visible steps in color gradients, like a sky, by smoothing similar pixel
 | `debandRange` | float | `16` | 0 to 64 | How far away the compared pixels can be, in pixels. Higher values remove wider bands. |
 | `debandIterations` | int | `4` | 1 to 16 | Higher values look further away and are less strict, but are slower. |
 
-Higher differences remove more banding, but also more details. They must not be `0`, and `debandIterations` has to be at least `1`.
+Higher differences remove more banding, but also more details. They must not be `0`. With `debandIterations = 0`, only the dithering is left.
 
 ### lut
 
