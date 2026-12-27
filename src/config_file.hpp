@@ -31,14 +31,15 @@ namespace vkBasalt
 
     struct ConfigLocation
     {
-        std::string fileName;                 // the loaded file, empty if there is none
-        std::string userFileName;             // empty if it is unknown
-        bool        overridesUserFile = true; // the loaded file is used even if there is a userFileName
+        std::string fileName;                // the loaded file, empty if there is none
+        std::string profileName;             // the file for this program only, empty if it is unknown
+        bool        overridesProfile = true; // the loaded file is the profile or is used even if there is one
         // They are never written
         std::vector<std::string> systemFileNames;
     };
 
-    // Changes the options in the loaded file. If that isn't possible, the userFileName is created as a changed copy of it.
+    // Changes the options in the loaded file if it overrides the profile. Otherwise it is also used by other programs,
+    // so it stays as it is and the profile is created as a changed copy of it.
     // Returns the name of the written file, throws a std::runtime_error with the reason if it fails.
     std::string saveConfigFile(const ConfigLocation& location, const std::map<std::string, std::string>& options);
 } // namespace vkBasalt

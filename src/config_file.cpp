@@ -217,10 +217,10 @@ namespace vkBasalt
                 fsync(directory.get());
         }
 
-        void createUserFile(const std::string& fileName, const std::string& content)
+        void createProfile(const std::string& fileName, const std::string& content)
         {
             if (fileName.empty())
-                fail("the home directory is unknown");
+                fail("the home directory or the name of the program is unknown");
 
             // It isn't the loaded file, so it is new, broken or unreadable. A symlink without a target counts as well.
             std::error_code error;
@@ -331,30 +331,31 @@ namespace vkBasalt
     {
         if (location.fileName.empty())
         {
-            createUserFile(location.userFileName, setConfigOptions("", options));
-            return location.userFileName;
+            createProfile(location.profileName, setConfigOptions("", options));
+            return location.profileName;
         }
 
         // it might have been changed since it was loaded
         std::string content = readFile(location.fileName);
         std::string changed = setConfigOptions(content, options);
 
-        std::string problem = checkFile(location.fileName, location.systemFileNames);
-        if (problem.empty())
+        if (!location.overridesProfile)
         {
-            // the target of a symlink, so that the link itself is kept
-            std::string target = fs::canonical(location.fileName).string();
-            struct stat status;
-            if (stat(target.c_str(), &status) != 0)
-                failErrno("can't read " + target);
-            if (changed != content)
-                writeFile(target, changed, &status);
-            return location.fileName;
+            createProfile(location.profileName, changed);
+            return location.profileName;
         }
 
-        if (location.overridesUserFile)
+        std::string problem = checkFile(location.fileName, location.systemFileNames);
+        if (!problem.empty())
             fail(problem);
-        createUserFile(location.userFileName, changed);
-        return location.userFileName;
+
+        // the target of a symlink, so that the link itself is kept
+        std::string target = fs::canonical(location.fileName).string();
+        struct stat status;
+        if (stat(target.c_str(), &status) != 0)
+            failErrno("can't read " + target);
+        if (changed != content)
+            writeFile(target, changed, &status);
+        return location.fileName;
     }
 } // namespace vkBasalt

@@ -10,6 +10,7 @@
 #include <sstream>
 #include <system_error>
 
+#include "executable_name.hpp"
 #include "logger.hpp"
 #include "notifier.hpp"
 
@@ -18,7 +19,7 @@ namespace vkBasalt
     namespace
     {
         // Returns an empty string if the directory is unknown
-        std::string getUserFile(const char* xdgVariable, const std::string& homeDirectory)
+        std::string getUserDirectory(const char* xdgVariable, const std::string& homeDirectory)
         {
             const char* xdgEnv  = std::getenv(xdgVariable);
             const char* homeEnv = std::getenv("HOME");
@@ -32,7 +33,7 @@ namespace vkBasalt
                 return "";
 
             std::error_code error;
-            return std::filesystem::absolute(directory + "/vkBasalt/vkBasalt.conf", error).string();
+            return std::filesystem::absolute(directory + "/vkBasalt/", error).string();
         }
 
         // The path of a shader can have the same name as one of its variables, see EffectCatalog
@@ -49,24 +50,32 @@ namespace vkBasalt
         std::string customConfigFile = tmpConfEnv ? std::string(tmpConfEnv) : "";
 
         // User config file path
-        std::string userConfigFile    = getUserFile("XDG_DATA_HOME", "/.local/share");
-        std::string userXdgConfigFile = getUserFile("XDG_CONFIG_HOME", "/.config");
+        std::string userDataDirectory   = getUserDirectory("XDG_DATA_HOME", "/.local/share");
+        std::string userConfigDirectory = getUserDirectory("XDG_CONFIG_HOME", "/.config");
+        std::string userConfigFile      = userDataDirectory.empty() ? "" : userDataDirectory + "vkBasalt.conf";
+        std::string userXdgConfigFile   = userConfigDirectory.empty() ? "" : userConfigDirectory + "vkBasalt.conf";
+
+        // Config file for this program only, it is created by save()
+        std::string executableName = getExecutableName();
+        std::string profileFile =
+            userConfigDirectory.empty() || executableName.empty() ? "" : userConfigDirectory + "profiles/" + executableName + ".conf";
 
         // Allowed config paths
-        const std::array<std::string, 7> configPath = {
+        const std::array<std::string, 8> configPath = {
             customConfigFile,                                    // custom config (VKBASALT_CONFIG_FILE=/path/to/vkBasalt.conf)
             "vkBasalt.conf",                                     // per game config
+            profileFile,                                         // profile of the executable
             userXdgConfigFile,                                   // user-global config
             userConfigFile,                                      // legacy default config
             std::string(SYSCONFDIR) + "/vkBasalt.conf",          // system-wide config
             std::string(SYSCONFDIR) + "/vkBasalt/vkBasalt.conf", // system-wide config (alternative)
             std::string(DATADIR) + "/vkBasalt/vkBasalt.conf",    // legacy system-wide config
         };
-        constexpr size_t userXdgConfigIndex = 2;
+        constexpr size_t profileIndex = 2;
 
-        location.userFileName      = userXdgConfigFile;
-        location.overridesUserFile = false;
-        location.systemFileNames   = {configPath[4], configPath[5], configPath[6]};
+        location.profileName      = profileFile;
+        location.overridesProfile = false;
+        location.systemFileNames  = {configPath[5], configPath[6], configPath[7]};
 
         for (size_t i = 0; i < configPath.size(); i++)
         {
@@ -88,8 +97,8 @@ namespace vkBasalt
 
             Logger::info("config file: " + cFile);
             // the game might change its working directory
-            location.fileName          = std::filesystem::absolute(cFile, error).string();
-            location.overridesUserFile = i <= userXdgConfigIndex;
+            location.fileName         = std::filesystem::absolute(cFile, error).string();
+            location.overridesProfile = i <= profileIndex;
             readConfigFile(configFile);
             return;
         }
@@ -166,11 +175,11 @@ namespace vkBasalt
             Logger::info("saved the config file: " + result.fileName);
 
             std::lock_guard<std::mutex> lock(mutex);
-            // A new user config is the one that gets loaded next time
+            // A new profile is the one that gets loaded next time
             if (location.fileName != result.fileName)
             {
-                location.fileName          = result.fileName;
-                location.overridesUserFile = true;
+                location.fileName         = result.fileName;
+                location.overridesProfile = true;
             }
             for (const auto& [option, value] : newOptions)
             {
