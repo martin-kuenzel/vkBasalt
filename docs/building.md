@@ -185,7 +185,7 @@ vkBasalt info:  config file: /home/user/.config/vkBasalt/vkBasalt.conf
 vkBasalt info:  no config file found, using the defaults
 ```
 
-The second one only means that there is no config file yet, `cas` is used then. For a first config, copy the example:
+The second one only means that there is no config file yet, there are no effects then until you turn them on in the overlay. For a first config, copy the example:
 
 ```
 mkdir -p ~/.config/vkBasalt

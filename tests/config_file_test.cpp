@@ -176,9 +176,12 @@ static void testFiles(const fs::path& directory)
     chmod(file.parent_path().c_str(), 0755);
     CHECK(readTestFile(file) == "b = 1\na = 3\n" && !fs::exists(user));
 
-    // a copy if that one would be used
+    // a file for all programs is copied, even if it is writable
+    location.overridesProfile = false;
+    CHECK(saveConfigFile(location, options) == user);
+    CHECK(readTestFile(user) == "b = 1\na = 2\n" && readTestFile(file) == "b = 1\na = 3\n");
+    fs::remove(user);
     chmod(file.c_str(), 0444);
-    location.overridesUserFile = false;
     CHECK(saveConfigFile(location, options) == user);
     CHECK(readTestFile(user) == "b = 1\na = 2\n" && readTestFile(file) == "b = 1\na = 3\n");
     CHECK((fs::status(user).permissions() & fs::perms::owner_write) != fs::perms::none);
@@ -199,7 +202,7 @@ static void testFiles(const fs::path& directory)
     CHECK(readTestFile(file) == "b = 1\na = 3\n");
     for (const fs::path& name : {file, link})
     {
-        location.overridesUserFile = true;
+        location.overridesProfile = true;
         location.fileName          = name;
         CHECK(getError(location, options).find("whole system") != std::string::npos);
     }
@@ -263,14 +266,38 @@ static void testConfig(const fs::path& directory)
     Config homeless;
     CHECK(!homeless.save({{"a", "1"}}).error.empty());
 
-    // the file that was created is used from then on
+    // Saving creates a profile for this program, which is used from then on. The global file stays as it is.
     setenv("HOME", (directory / "user").c_str(), 1);
     Config created;
-    user = directory / "user" / ".config" / "vkBasalt" / "vkBasalt.conf";
+    user = directory / "user" / ".config" / "vkBasalt" / "profiles" / "config_file_test.conf";
     CHECK(created.save({{"a", "1"}}).fileName == user);
     created.setOption("a", "2");
     CHECK(created.save({}).fileName == user);
     CHECK(Config().getOption<int32_t>("a") == 2);
+
+    fs::path global = directory / "user" / ".config" / "vkBasalt" / "vkBasalt.conf";
+    writeTestFile(global, "a = 3 # note\nb = 4\n");
+    CHECK(Config().getOption<int32_t>("a") == 2 && Config().getOption<int32_t>("b") == 0);
+    fs::remove(user);
+    Config copied;
+    CHECK(copied.getOption<int32_t>("a") == 3);
+    copied.setOption("a", "5");
+    CHECK(copied.save({}).fileName == user);
+    CHECK(readTestFile(user) == "a = 5 # note\nb = 4\n" && readTestFile(global) == "a = 3 # note\nb = 4\n");
+
+    // the profiles of other programs don't matter
+    fs::rename(user, user.parent_path() / "other.conf");
+    CHECK(Config().getOption<int32_t>("a") == 3);
+
+    // a file in the working directory has precedence and is changed itself
+    writeTestFile(user, "a = 6\n");
+    writeTestFile(directory / "local" / "vkBasalt.conf", "a = 7\n");
+    fs::current_path(directory / "local");
+    Config local;
+    CHECK(local.getOption<int32_t>("a") == 7);
+    CHECK(local.save({{"a", "8"}}).fileName == directory / "local" / "vkBasalt.conf");
+    CHECK(readTestFile(user) == "a = 6\n");
+    fs::current_path("/");
 }
 
 // The game might have changed the locale, but the file always contains numbers like 1920.5

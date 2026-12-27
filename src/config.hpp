@@ -49,7 +49,8 @@ namespace vkBasalt
             std::string fileName; // the file that was written
             std::string error;    // empty if it worked
         };
-        // Writes the changed options and the additional ones to the config file, their values are the ones of the config file afterwards
+        // Writes the changed options and the additional ones to the config file, their values are the ones of the config file afterwards.
+        // A file that is also used by other programs isn't changed, see saveConfigFile.
         SaveResult save(const std::map<std::string, std::string>& additionalOptions);
 
         static std::string convertToOption(float value);

@@ -2,15 +2,19 @@ test('effect_state', executable('effect_state_test', 'effect_state_test.cpp', '.
     include_directories : include_directories('../src'),
     build_by_default : false))
 
-test('effect_catalog', executable('effect_catalog_test', 'effect_catalog_test.cpp', '../src/effect_catalog.cpp', '../src/effect_settings.cpp', '../src/effect_state.cpp', '../src/config.cpp', '../src/config_file.cpp', '../src/logger.cpp', '../src/notifier.cpp',
+test('effect_catalog', executable('effect_catalog_test', 'effect_catalog_test.cpp', '../src/effect_catalog.cpp', '../src/effect_settings.cpp', '../src/effect_state.cpp', '../src/config.cpp', '../src/config_file.cpp', '../src/executable_name.cpp', '../src/logger.cpp', '../src/notifier.cpp',
     include_directories : include_directories('../src'),
     build_by_default : false))
 
-test('effect_settings', executable('effect_settings_test', 'effect_settings_test.cpp', '../src/effect_settings.cpp', '../src/config.cpp', '../src/config_file.cpp', '../src/logger.cpp', '../src/notifier.cpp',
+test('effect_settings', executable('effect_settings_test', 'effect_settings_test.cpp', '../src/effect_settings.cpp', '../src/config.cpp', '../src/config_file.cpp', '../src/executable_name.cpp', '../src/logger.cpp', '../src/notifier.cpp',
     include_directories : include_directories('../src'),
     build_by_default : false))
 
-test('config_file', executable('config_file_test', 'config_file_test.cpp', '../src/config_file.cpp', '../src/config.cpp', '../src/logger.cpp', '../src/notifier.cpp',
+test('config_file', executable('config_file_test', 'config_file_test.cpp', '../src/config_file.cpp', '../src/executable_name.cpp', '../src/config.cpp', '../src/logger.cpp', '../src/notifier.cpp',
+    include_directories : include_directories('../src'),
+    build_by_default : false))
+
+test('executable_name', executable('executable_name_test', 'executable_name_test.cpp', '../src/executable_name.cpp',
     include_directories : include_directories('../src'),
     build_by_default : false))
 

@@ -22,9 +22,10 @@ What is different:
 - shaders that don't work are skipped instead of crashing the game
 - it is [active in every Vulkan program](#usage) without setting an environment variable, which can be turned off
 - problems don't affect the game and are shown as a [desktop notification](#problem-notifications)
+- no effects until you choose some, and [every game gets its own profile](#overlay) when you save in the overlay
 - new options: `autoActivate`, `overlayKey`, `overlayBlockInput` and `disabledEffects`
 
-Existing config files keep working. The [changelog](CHANGELOG.md) contains all changes.
+Existing config files keep working, but without the `effects` option there are no effects instead of `cas`. The [changelog](CHANGELOG.md) contains all changes.
 
 ## Documentation
 
@@ -61,7 +62,7 @@ ninja -C builddir install
 32 bit games need the 32 bit version as well. That, the names of the packages, the installation for the whole system and solutions for common errors are described in [docs/building.md](docs/building.md).
 
 ## Usage
-Once installed, vkBasalt is active in every program that uses Vulkan, no environment variable is needed. Without a config file, `cas` is applied.
+Once installed, vkBasalt is active in every program that uses Vulkan, no environment variable is needed. No effects are applied until you turn them on in the [overlay](#overlay) or in the [config file](#configure), so other programs like browsers look the same as before.
 
 ### Turning vkBasalt off
 Set the environment variable `DISABLE_VKBASALT` for programs that should run without vkBasalt. Only its presence matters, so `DISABLE_VKBASALT=0` turns vkBasalt off as well. It takes precedence over everything else.
@@ -95,11 +96,13 @@ ENABLE_VKBASALT=1 yourgame
 ```
 The value has to be exactly `1`. Without `autoActivate = False` the variable has no effect, in particular `ENABLE_VKBASALT=0` doesn't turn vkBasalt off.
 
-Only the first config file that is found counts. If a game has its own `vkBasalt.conf` without `autoActivate`, vkBasalt is active there, even if the option is `False` in the global file.
+Only the first config file that is found counts. If a game has its own profile or `vkBasalt.conf` without `autoActivate`, vkBasalt is active there, even if the option is `False` in the global file.
 
 ## Configure
 
-Without a config file only `cas` is active. For your own settings, copy the [example](config/vkBasalt.conf) to `~/.config/vkBasalt/vkBasalt.conf`. If you want to make changes for one game only, create a file named `vkBasalt.conf` in the working directory of the game, or set `VKBASALT_CONFIG_FILE=/path/to/vkBasalt.conf`.
+Without a config file there are no effects. The easiest way is to choose them in the [overlay](#overlay) and to save them there, which creates a profile for that game: `~/.config/vkBasalt/profiles/<executable>.conf`, e.g. `vkcube.conf` or `Game.exe.conf`.
+
+For settings that all programs without a profile use, copy the [example](config/vkBasalt.conf) to `~/.config/vkBasalt/vkBasalt.conf`. Instead of a profile, a game can also have a file named `vkBasalt.conf` in its working directory, or you set `VKBASALT_CONFIG_FILE=/path/to/vkBasalt.conf`.
 
 ```ini
 effects = smaa:cas
@@ -140,7 +143,7 @@ The [END key](https://en.wikipedia.org/wiki/End_key) opens and closes an overlay
 - `Effects active` turns everything on or off, like the HOME key. The selection of the single effects is kept.
 - Every effect has its own checkbox. At first there are the effects from `effects`, and `More effects` below contains all others that exist: the built-in ones, the shaders with a path in the config, and all shaders in `reshadeIncludePath`.
 - `Settings` below an effect contains its options, like the sharpness of `cas`. Changes are applied immediately, or as soon as the slider stops if that takes too long. `Reset` goes back to the values of the config file.
-- `Save` writes the changes to the config file, without it they are lost when the game is closed. Effects from `More effects` that are turned on are added to `effects`, so they are active at the next start. Comments and everything else in the file stay as they are. System-wide files are never changed, a copy in `~/.config` is created instead. See [Saving](docs/configuration.md#saving) for the details.
+- `Save` writes the changes to the profile of the game, so other programs are not affected. Without it they are lost when the game is closed. Effects from `More effects` that are turned on are added to `effects`, so they are active at the next start. If there is no profile yet, it is created as a copy of the global config file, which stays as it is. See [Saving](docs/configuration.md#saving) for the details.
 
 The overlay can be used with the mouse, or with the arrow keys and space or enter if the game captures the mouse. Long lists scroll with the mouse wheel, unless `overlayBlockInput` is turned off, or with the scrollbar. In `More effects`, the letters lead to the first shader that starts with them. To move a slider with the keyboard, press space or enter, change it with left and right and press space or enter again.
 

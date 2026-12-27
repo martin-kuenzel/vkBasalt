@@ -212,7 +212,7 @@ namespace vkBasalt
         static EffectState effectState = []() {
             Config* pConfig = getConfig();
 
-            std::vector<std::string> names = pConfig->getOption<std::vector<std::string>>("effects", {"cas"});
+            std::vector<std::string> names = pConfig->getOption<std::vector<std::string>>("effects");
             std::erase(names, "");
             return EffectState(names,
                                pConfig->getOption<std::vector<std::string>>("disabledEffects"),

@@ -31,7 +31,8 @@ effects on and off while the game is running, all at once or one by one.
 - **Saving edits the config file** instead of writing a new one. `config_file` replaces
   only the changed values, with the parser that is also used to read the file. An
   empty `disabledEffects` list is written as `disabledEffects =`, which is ignored like
-  a missing option. System-wide files are copied to the user config instead.
+  a missing option. The global and the system-wide files are not
+  changed, they are copied to a profile for the program instead, see `executable_name`.
 - **Input is polled through X11**, like the existing toggle key. The mouse position
   is read relative to the window the Vulkan surface was created for. Everything is
   also usable with the keyboard, because many games capture the mouse.

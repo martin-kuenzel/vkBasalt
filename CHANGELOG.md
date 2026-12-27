@@ -10,7 +10,7 @@ from May 2023, which is v0.3.2.9 plus two small fixes. For older versions see th
 
 ## 0.4.0 - Unreleased
 
-The first version of the fork. Existing config files continue to work.
+The first version of the fork. Existing config files continue to work, but `cas` has to be in `effects` now.
 
 ### Added
 
@@ -20,8 +20,9 @@ The first version of the fork. Existing config files continue to work.
   - all existing effects can be turned on without changing the config: the built-in ones, those defined with
     `name = path.fx`, and every `.fx` file in `reshadeIncludePath`. They are loaded when they are needed.
   - sliders for the options of the effects, also for the variables of ReShade shaders
-  - a button to save the changes. Comments and the order of the config file are kept, system-wide files are copied
-    to the user config instead of being changed.
+  - a button to save the changes for this game only. Comments and the order of the config file are kept.
+- Profiles, config files for single programs: `~/.config/vkBasalt/profiles/<executable>.conf`. The overlay creates them as a copy of the global
+  config file, which isn't changed. With Wine and Proton they have the name of the `.exe`.
 - `disabledEffects` option for effects that are turned off at launch.
 - `overlayBlockInput` option. By default, mouse and keyboard input is kept away from the game while the overlay is
   open. Raw input and gamepads can't be blocked.
@@ -37,6 +38,7 @@ The first version of the fork. Existing config files continue to work.
 
 ### Changed
 
+- There are no effects by default, neither without a config file nor without the `effects` option. It was `cas` before.
 - vkBasalt is active in every program that uses Vulkan, `ENABLE_VKBASALT=1` is no longer needed. `DISABLE_VKBASALT=1` turns it off
   for a program, `autoActivate = False` for all that are started without `ENABLE_VKBASALT=1`.
 - Only warnings and errors are logged by default. `VKBASALT_LOG_LEVEL=info` shows the used config file and options as before.

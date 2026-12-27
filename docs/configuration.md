@@ -38,10 +38,10 @@ reshadeTexturePath = /home/user/reshade-shaders/Textures
 reshadeIncludePath = /home/user/reshade-shaders/Shaders
 ```
 
-No effects at the start, everything is chosen in the overlay:
+No effects at the start, everything is chosen in the overlay. This is also the default without a config file:
 
 ```ini
-enableOnLaunch = False
+effects =
 ```
 
 vkBasalt only in programs that are started with `ENABLE_VKBASALT=1`:
@@ -58,23 +58,38 @@ The first file that can be read is used, the others are ignored. They are not me
 
 1. the file in the environment variable `VKBASALT_CONFIG_FILE`
 2. `vkBasalt.conf` in the working directory of the game
-3. `$XDG_CONFIG_HOME/vkBasalt/vkBasalt.conf`, or `~/.config/vkBasalt/vkBasalt.conf` if `XDG_CONFIG_HOME` is not set
-4. `$XDG_DATA_HOME/vkBasalt/vkBasalt.conf`, or `~/.local/share/vkBasalt/vkBasalt.conf` if `XDG_DATA_HOME` is not set
-5. `/etc/vkBasalt.conf`
-6. `/etc/vkBasalt/vkBasalt.conf`
-7. `/usr/share/vkBasalt/vkBasalt.conf`
+3. the [profile](#profiles) of the program, `$XDG_CONFIG_HOME/vkBasalt/profiles/<executable>.conf`, or in `~/.config/vkBasalt/profiles` if `XDG_CONFIG_HOME` is not set
+4. `$XDG_CONFIG_HOME/vkBasalt/vkBasalt.conf`, or `~/.config/vkBasalt/vkBasalt.conf` if `XDG_CONFIG_HOME` is not set
+5. `$XDG_DATA_HOME/vkBasalt/vkBasalt.conf`, or `~/.local/share/vkBasalt/vkBasalt.conf` if `XDG_DATA_HOME` is not set
+6. `/etc/vkBasalt.conf`
+7. `/etc/vkBasalt/vkBasalt.conf`
+8. `/usr/share/vkBasalt/vkBasalt.conf`
 
 The last three depend on the prefix that vkBasalt was built with, see [building.md](building.md#for-the-whole-system).
 With the default prefix they are in `/usr/local/etc` and `/usr/local/share`.
 
-The name of the used file is in the [log](#environment-variables) with `VKBASALT_LOG_LEVEL=info`. Without any file, the defaults are used, so `cas` is active.
+The name of the used file is in the [log](#environment-variables) with `VKBASALT_LOG_LEVEL=info`. Without any file, the defaults are used, so there are no effects.
 If a file exists but can't be read, or the one in `VKBASALT_CONFIG_FILE` doesn't exist, that is [shown](#notifications) and the search continues.
 
 The file is read once when the game starts. Later changes with an editor need a restart of the game, changes in the overlay don't.
 
-To change the options for one game only, create a `vkBasalt.conf` in its working directory, or set `VKBASALT_CONFIG_FILE` for that game.
-It has to contain all options that you need, since the global file isn't read then.
+### Profiles
+
+A profile is a config file for one program. The overlay creates it when you [save](#saving), but you can also write it yourself.
+Its name is the file name of the program with `.conf` at the end, upper and lower case matter:
+
+| Program | Profile |
+| --- | --- |
+| `/usr/bin/vkcube` | `vkcube.conf` |
+| `C:\Games\My Game\Game.exe` with Wine or Proton | `Game.exe.conf` |
+
+- Programs with the same file name share a profile, no matter in which directory they are. That includes games that run in an interpreter like `java` or `python3.12`.
+  For these, use a `vkBasalt.conf` in the working directory or `VKBASALT_CONFIG_FILE` instead. Both have precedence over the profile.
+- To go back to the global file, delete the profile.
+
+A profile has to contain all options that you need, since the global file isn't read then. The same is true for a `vkBasalt.conf` in the working directory and the file in `VKBASALT_CONFIG_FILE`.
 That includes [`autoActivate`](#autoactivate). Without it vkBasalt is active in that game, even if it is `False` in the global file.
+So later changes in the global file, e.g. of `reshadeIncludePath`, don't affect programs that already have a profile.
 
 ### Syntax
 
@@ -93,7 +108,7 @@ path = "/home/user/my shaders" #quotes are needed because of the space
 - There is no way to write a double quote as part of a value, `\` has no special meaning. Single quotes are normal characters.
 - A missing second quote is not an error, the rest of the line belongs to the value then.
 - If an option is set more than once, the last value wins.
-- Options without a value are ignored, as if they were not there. So `effects =` means the default, not "no effects".
+- Options without a value are ignored, as if they were not there. So `overlayKey =` means the default `End`, not "no key".
 - Lines without `=` are ignored, and so are options that don't exist. There is no warning for misspelled names.
 - There are no sections. A line like `[cas]` is ignored.
 - Windows line endings are fine. The file has to be UTF-8 without a byte order mark, otherwise the first line isn't recognized.
@@ -123,10 +138,11 @@ Numbers are not limited to the ranges in this document. Values outside of them a
 
 Only options that were changed are written. Everything else in the file stays as it is, like comments and the order.
 
-The changes are written to the config file that was loaded. If it is a symlink, its target is changed.
-System-wide files are never changed. If one of them was loaded, or there is no config file at all, the file in `XDG_CONFIG_HOME` is created
-as a changed copy and used from then on. The same happens if the file in `XDG_DATA_HOME` is read-only.
-The first three locations have precedence over that copy, or are the same file, so the overlay shows an error if they are read-only.
+The changes only affect the program that is running. They are written to its [profile](#profiles). If there is none yet, it is created as a changed copy of the
+config file that was loaded, and used from then on. The global and the system-wide files are never changed, use an editor for that.
+
+If the file in `VKBASALT_CONFIG_FILE` or a `vkBasalt.conf` in the working directory was loaded, it is changed instead, because it has precedence over the profile.
+If the file is a symlink, its target is changed. The overlay shows an error if it is read-only or a system-wide file.
 
 `disabledEffects` contains names. So an effect that is used more than once, e.g. `effects = cas:cas`, can only be saved as turned off if all of its uses are off.
 
@@ -137,7 +153,7 @@ A restart of the game is needed after changing them in the file.
 
 | Option | Type | Default | |
 | --- | --- | --- | --- |
-| `effects` | list | `cas` | The effects to use, from left to right. Names are explained in [Available effects](#available-effects). The same effect can be used more than once, e.g. `smaa:smaa:cas`. Every use needs graphics memory for a set of images in the size of the window. |
+| `effects` | list | empty | The effects to use, from left to right. Without any, the image isn't changed until one is turned on in the overlay. Names are explained in [Available effects](#available-effects). The same effect can be used more than once, e.g. `smaa:smaa:cas`. Every use needs graphics memory for a set of images in the size of the window. |
 | `autoActivate` | bool | `True` | Whether vkBasalt is active in every program that uses Vulkan, see [below](#autoactivate). |
 | `disabledEffects` | list | empty | Effects that are turned off at the start. They have to be in `effects` as well. In contrast to effects that are not in `effects`, they are already loaded, so they can be turned on without a stutter, and they have a fixed position in the order. |
 | `enableOnLaunch` | bool | `True` | Whether the effects are active at the start. With `False` the image isn't changed until the `toggleKey` is pressed or `Effects active` is checked in the overlay. |
@@ -409,7 +425,7 @@ They have to be set for the game, see [Usage](../README.md#usage).
 | `VKBASALT_LOG_LEVEL` | `trace`, `debug`, `info`, `warn`, `error`, `none` | `warn` | The least important messages that are logged. Other values mean `warn`. `info` adds the used config file and its options. |
 | `VKBASALT_LOG_FILE` | path, `stderr` or `stdout` | `stderr` | Where the log goes. The file is created with the first message, an old one is overwritten then. If it can't be created, `stderr` is used. |
 | `VKBASALT_NOTIFY` | `0` | not set | Turns the [notifications](#notifications) off. Other values are ignored. |
-| `XDG_CONFIG_HOME` | path | `~/.config` | Directory of the config file, see [Locations](#locations). |
+| `XDG_CONFIG_HOME` | path | `~/.config` | Directory of the config file and the profiles, see [Locations](#locations). |
 | `XDG_DATA_HOME` | path | `~/.local/share` | Directory of the legacy config file. The Vulkan loader also searches layers there. |
 | `HOME` | path | set by the system | Used if the two above are not set. |
 | `DISPLAY` | X11 display | set by the system | Needed for the keys and the overlay. Without it, or if there is no connection to the X server, vkBasalt only applies the effects. |

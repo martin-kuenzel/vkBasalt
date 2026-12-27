@@ -68,6 +68,7 @@ INVERT = "effects = lut\nlutFile = {dir}/invert.cube\n"
 @dataclass
 class Case:
     config: str = "effects = cas\n"  # None: there is no config file
+    profile: str = None  # config file for the client only
     args: list = field(default_factory=list)  # for the client
     env: dict = field(default_factory=dict)  # None unsets a variable
     fault: str = None  # call that fails, see probe_layer.c
@@ -131,11 +132,15 @@ CASES = {
     "compute": Case(args=["--compute"], env=TRACE, log=r"vkBasalt trace: vkCreateDevice"),
     "compute-features2": Case(args=["--compute", "--features2"], env=TRACE, log=r"vkBasalt trace: vkCreateDevice"),
     # config file
-    "no-config": Case(None),
+    "no-config": Case(None, env=DEBUG, log="effect count: 0", no_log="creating effect"),
+    "profile": Case(None, profile=INVERT, inverted=True),
+    "profile-overrides-global": Case("autoActivate = false\n", profile=INVERT, inverted=True),
+    "profile-without-effects": Case(INVERT, profile="casSharpness = 0.5\n"),
+    "profile-autoactivate-off": Case(INVERT, profile="autoActivate = false\n", unmodified=True),
     "no-home": Case(None, env={"HOME": None, "XDG_CONFIG_HOME": None, "XDG_DATA_HOME": None}),
     "config-nonexistent": problem(None, env={"VKBASALT_CONFIG_FILE": "{dir}/nonexistent.conf"}, error=r"nonexistent\.conf"),
     "config-directory": problem(None, env={"VKBASALT_CONFIG_FILE": "{dir}"}),
-    "effects-empty": Case("effects =\n", problem=None),
+    "effects-empty": Case("effects =\n", env=DEBUG, log="effect count: 0", no_log="creating effect"),
     "effects-only-separators": Case("effects = ::\n", problem=None),
     "option-invalid-float": problem(INVALID_OPTION, error="casSharpness"),
     "option-invalid-int": problem("effects = smaa\nsmaaMaxSearchSteps = many\n", error="smaaMaxSearchSteps"),
@@ -226,6 +231,9 @@ class Run:
             self.write(name, content)
         if case.config is not None:
             self.write("config/vkBasalt/vkBasalt.conf", self.expand(case.config))
+        if case.profile is not None:
+            os.mkdir(self.path("config/vkBasalt/profiles"))
+            self.write("config/vkBasalt/profiles/client.conf", self.expand(case.profile))
         self.write_layers()
         if case.notifier:
             self.write(f"bin/{case.notifier}", NOTIFIER.format(
